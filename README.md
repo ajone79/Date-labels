@@ -3,16 +3,17 @@
 Tap a product, tap your initials, a label prints with:
 product name, initials, date opened/made, use-by date (opened + shelf-life days).
 
-Set up for: one Android tablet/phone left on the page + a Niimbot B1 Bluetooth printer.
+Set up for: one Android tablet/phone left on the page + a Phomemo M110 Bluetooth label printer.
 Prints straight away, no print screen.
 
 ## What to buy
 
-1. Printer: **Niimbot B1** (Bluetooth, labels up to 50 mm wide). Amazon UK.
-2. Labels: **Niimbot B1 50 × 30 mm** rolls. Niimbot-branded rolls are safest (they carry a chip the printer reads); cheap unbranded ones may not work.
-3. A USB charger to keep the tablet and printer powered.
+1. Printer: **Phomemo M110** (Bluetooth, 20–50 mm labels, gap sensor, no chip-locked labels). Amazon UK. Phomemo M120 also works.
+2. Labels: **50 × 30 mm direct thermal gap labels made for the M110** (small core, small roll). Any brand. Search Amazon for "M110 labels 50x30 removable".
+3. Pick rolls that say **removable** or **residue-free** so they peel off tubs easily.
+4. Don't buy the big 1" (25 mm) core rolls of 1,000+ labels. They won't fit inside the M110.
 
-Other Niimbot models (B21, D110, B1 Pro) also work. If you use one, set the label size in Settings to match.
+Also supported (Settings → Printer): Niimbot B1/B21/D110, or any normal printer via the browser print screen.
 
 ## Test locally first (before Netlify)
 
@@ -29,7 +30,7 @@ You need: a PC with Node.js installed, on the same Wi‑Fi as the phone.
 7. In its box type `http://192.168.1.20:3000` (your PC's IP) → Relaunch.
 8. On the phone, open `http://192.168.1.20:3000`.
 9. Settings → add a couple of products → Save.
-10. Turn the Niimbot on → tap Connect printer → pick it → print a label.
+10. Turn the printer on → tap Connect printer → pick it (usually named M110…) → print a label.
 
 If it fails, screenshot the red message and send it to Claude.
 
@@ -51,12 +52,12 @@ The shared product list needs Netlify Functions, so use Git, not drag-and-drop.
 ## Set up the tablet (kiosk)
 
 1. Update Chrome from the Play Store.
-2. Turn the Niimbot on. Turn Bluetooth and Location on in Android.
+2. Turn the printer on. Turn Bluetooth and Location on in Android.
 3. Open your Netlify site in Chrome.
 4. Chrome menu → Add to Home screen → Install.
 5. Open Date Labels from the home screen.
 6. Settings → enter PIN → add products, photos, shelf-life days and staff initials → Save.
-7. Back → tap **Connect printer** → pick the B1 → Pair.
+7. Back → tap **Connect printer** → pick the M110 → Pair.
 8. Settings → Print a test label.
 9. Android Settings → Security → App pinning (or "Pin app") → On.
 10. Open Date Labels → Recent apps → tap its icon → Pin.
@@ -79,13 +80,14 @@ Settings → "Quick print" skips steps 2–4 using the last initials (only if on
 - Products: name, shelf-life days (0 = same day), picture (camera or upload, auto-shrunk), tile colour, order.
 - Staff initials: quick buttons on the print screen.
 - Printer: Niimbot Bluetooth, or a normal printer via the browser print screen.
-- Darkness: 1–5 (Niimbot only).
+- Darkness: 1–5 (Bluetooth printers).
 - Label size in mm (default 50 × 30).
 - Backup: download / restore all products as a file.
 
 ## Troubleshooting
 
-- "Connect printer" shows no printers: turn Location on, make sure the Niimbot phone app isn't connected to it, turn the printer off and on.
+- "Connect printer" shows no printers: turn Location on, close the Phomemo/Niimbot phone app so it isn't holding the printer, turn the printer off and on.
+- Label prints across two labels: open the lid, re-seat the roll so the gap sits over the sensor, close, press the button once to feed to the next gap.
 - Print fails: tap Connect printer, try again.
 - Faint print: raise Darkness in Settings.
 - Text cut off at the sides: check the label size in Settings matches the roll.
@@ -93,6 +95,6 @@ Settings → "Quick print" skips steps 2–4 using the last initials (only if on
 ## Notes
 
 - Products are stored in Netlify Blobs and shared by every device. The tablet keeps a copy so it still prints if the internet drops.
-- Printer control uses the open-source NiimBlueLib library (loaded from unpkg). Niimbot doesn't make or support it.
+- Phomemo printing uses the ESC/POS raster commands documented by the open-source phomemo-tools project. Niimbot printing uses the open-source NiimBlueLib library. Neither maker supports these.
 - Works in Chrome on Android, and in Chrome or Edge on Windows/Mac. Not on iPhone/iPad.
 - If you open `public/index.html` without Netlify, it saves products on that device only.

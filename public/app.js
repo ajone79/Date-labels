@@ -10,7 +10,7 @@
   const DEFAULT_CONFIG = {
     products: [],
     staff: [],
-    label: { printer: "niimbot", widthMm: 50, heightMm: 30, density: 3, showDay: true, quickPrint: false },
+    label: { printer: "phomemo", widthMm: 50, heightMm: 30, density: 3, showDay: true, quickPrint: false },
   };
 
   const $ = (s) => document.querySelector(s);
@@ -133,7 +133,7 @@
   }
   $("#search").addEventListener("input", renderGrid);
   $("#printer-btn").addEventListener("click", async () => {
-    try { await connectPrinter(); toast("Printer connected"); }
+    try { await (config.label.printer === "phomemo" ? phConnect() : connectPrinter()); toast("Printer connected"); }
     catch (err) { if (err && err.name !== "NotFoundError") toast(err.message || String(err), 5000); }
     setPrinterStatus();
   });
@@ -176,7 +176,7 @@
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
     const H = Math.round(L.heightMm * pxPerMm);
-    if (forPrinter && L.printer === "niimbot") W = Math.min(W, NIIMBOT_HEAD_PX);
+    if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const ctx = c.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
@@ -238,9 +238,10 @@
   function nbAvailable() { return !!(window.niimbluelib && navigator.bluetooth); }
   function setPrinterStatus() {
     const b = $("#printer-btn");
-    if (config.label.printer !== "niimbot") { b.hidden = true; return; }
+    const type = config.label.printer;
+    if (type !== "niimbot" && type !== "phomemo") { b.hidden = true; return; }
     b.hidden = false;
-    const on = nbClient && nbClient.isConnected();
+    const on = type === "niimbot" ? (nbClient && nbClient.isConnected()) : phIsConnected();
     b.textContent = on ? "🖨 Connected" : "🖨 Connect printer";
     b.classList.toggle("on", !!on);
   }
@@ -315,6 +316,109 @@
       setPrinterStatus();
     } finally { printing = false; }
   }
+  // ---------- Phomemo M110 / M120 / M200-style Bluetooth printers (ESC/POS raster) ----------
+  // Protocol from the open-source phomemo-tools project: header, GS v 0 raster blocks, footer.
+  const PH_SERVICES = [0xff00, 0xff80, 0x18f0, 0xae30, 0xfee7,
+    "e7810a71-73ae-499d-8c15-faa9aef0c3f2", "49535343-fe7d-4ae5-8fa9-9fafd205e455"];
+  const ph = { device: null, char: null, timer: null };
+  function phIsConnected() { return !!(ph.char && ph.device && ph.device.gatt && ph.device.gatt.connected); }
+  async function phFindChar(server) {
+    const services = await server.getPrimaryServices();
+    for (const svc of services) {
+      for (const c of await svc.getCharacteristics()) {
+        if (c.properties.writeWithoutResponse || c.properties.write) return c;
+      }
+    }
+    return null;
+  }
+  async function phConnect() {
+    if (!navigator.bluetooth) throw new Error("This browser can't use Bluetooth. Use Chrome on Android, or Chrome/Edge on a PC.");
+    if (phIsConnected()) return ph;
+    if (!ph.device) {
+      let dev;
+      try {
+        if (navigator.bluetooth.getDevices) {
+          const name = store.get("dl.phName");
+          dev = (await navigator.bluetooth.getDevices()).find((d) => d.name && d.name === name);
+        }
+      } catch {}
+      if (!dev) dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: PH_SERVICES });
+      ph.device = dev;
+      store.set("dl.phName", dev.name || "");
+      dev.addEventListener("gattserverdisconnected", () => {
+        ph.char = null; setPrinterStatus();
+        clearTimeout(ph.timer);
+        const retry = (ms) => { ph.timer = setTimeout(() => phConnect().then(setPrinterStatus).catch(() => retry(Math.min(60000, ms * 2))), ms); };
+        if (config.label.printer === "phomemo") retry(3000);
+      });
+    }
+    const server = await ph.device.gatt.connect();
+    ph.char = await phFindChar(server);
+    if (!ph.char) throw new Error("Connected, but couldn't find the printer's data channel. Is this a Phomemo M110/M120/M200?");
+    setPrinterStatus();
+    return ph;
+  }
+  async function phWrite(bytes) {
+    const CHUNK = 128;
+    const c = ph.char;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      const part = bytes.subarray(i, i + CHUNK);
+      if (c.properties.writeWithoutResponse && c.writeValueWithoutResponse) {
+        await c.writeValueWithoutResponse(part);
+        await new Promise((r) => setTimeout(r, 8));
+      } else if (c.writeValueWithResponse) {
+        await c.writeValueWithResponse(part);
+      } else {
+        await c.writeValue(part);
+      }
+    }
+  }
+  // Canvas -> 1-bit rows, MSB first, black = 1.
+  function phRaster(canvas) {
+    const W = canvas.width, H = canvas.height, bpr = Math.ceil(W / 8);
+    const px = canvas.getContext("2d").getImageData(0, 0, W, H).data;
+    const out = new Uint8Array(bpr * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+        if (lum < 128 && px[i + 3] > 127) out[y * bpr + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+    return { bpr, rows: H, data: out };
+  }
+  function phJob(r, density) {
+    const dens = [4, 6, 8, 10, 12][Math.min(5, Math.max(1, density)) - 1];
+    const parts = [Uint8Array.from([0x1b, 0x4e, 0x0d, 0x02, 0x1b, 0x4e, 0x04, dens, 0x1f, 0x11, 0x0a])]; // speed, darkness, gap labels
+    for (let y = 0; y < r.rows; y += 255) {
+      const n = Math.min(255, r.rows - y);
+      parts.push(Uint8Array.from([0x1d, 0x76, 0x30, 0x00, r.bpr & 0xff, r.bpr >> 8, n & 0xff, n >> 8]));
+      parts.push(r.data.subarray(y * r.bpr, (y + n) * r.bpr));
+    }
+    parts.push(Uint8Array.from([0x1f, 0xf0, 0x05, 0x00, 0x1f, 0xf0, 0x03, 0x00])); // feed to next label
+    const total = parts.reduce((a, b) => a + b.length, 0);
+    const job = new Uint8Array(total); let o = 0;
+    for (const p of parts) { job.set(p, o); o += p.length; }
+    return job;
+  }
+  async function printPhomemo(p, initials, dateISO, copies) {
+    if (printing) return;
+    printing = true;
+    try {
+      await phConnect();
+      const job = phJob(phRaster(drawLabel(p, initials, dateISO, NIIMBOT_PX_PER_MM, true)), Number(config.label.density) || 3);
+      toast(`Printing ${copies > 1 ? copies + " × " : ""}${p.name}…`, 4000);
+      for (let i = 0; i < copies; i++) {
+        await phWrite(job);
+        if (i < copies - 1) await new Promise((r) => setTimeout(r, 1500));
+      }
+      toast("Printed");
+    } catch (err) {
+      toast(`Print failed: ${err.message || err}`, 5000);
+      setPrinterStatus();
+    } finally { printing = false; }
+  }
+
   function printSystem(p, initials, dateISO, copies) {
     const L = config.label;
     const url = drawLabel(p, initials, dateISO, 12).toDataURL("image/png");
@@ -326,6 +430,7 @@
   function printLabels(p, initials, dateISO, copies) {
     store.set(LS_INITIALS, initials);
     if (config.label.printer === "niimbot") return printNiimbot(p, initials, dateISO, copies);
+    if (config.label.printer === "phomemo") return printPhomemo(p, initials, dateISO, copies);
     return printSystem(p, initials, dateISO, copies);
   }
 
@@ -415,7 +520,7 @@
     $("#label-h").value = draft.label.heightMm;
     $("#printer-type").value = draft.label.printer;
     $("#density").value = draft.label.density;
-    $("#density-wrap").hidden = draft.label.printer !== "niimbot";
+    $("#density-wrap").hidden = draft.label.printer === "system";
     $("#show-day").checked = !!draft.label.showDay;
     $("#quick-print").checked = !!draft.label.quickPrint;
     renderProductList();
@@ -519,7 +624,7 @@
       draft.label[key] = num === 1 ? Math.max(10, Number(el.value) || 0)
         : num === 2 ? Math.min(5, Math.max(1, Number(el.value) || 3))
         : num === 3 ? el.value : el.checked;
-      if (key === "printer") $("#density-wrap").hidden = el.value !== "niimbot";
+      if (key === "printer") $("#density-wrap").hidden = el.value === "system";
       markDirty();
     });
   }
