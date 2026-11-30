@@ -32,11 +32,12 @@
       <h2 id="pd-name">Product</h2>
       <p class="muted" id="pd-life"></p>
 
-      <label class="field-label">Your initials</label>
+      <label class="field-label">Tap your initials to print</label>
       <div id="pd-staff" class="chips"></div>
-      <input id="pd-initials" maxlength="4" placeholder="Or type initials" autocapitalize="characters" autocomplete="off">
+      <input id="pd-initials" maxlength="4" placeholder="Not listed? Type initials, then Print" autocapitalize="characters" autocomplete="off">
 
-      <div class="row">
+      <!-- Date / copies: hidden for one-tap printing, kept for later -->
+      <div class="row" id="pd-extras" hidden>
         <label>Opened / made
           <input type="date" id="pd-date">
         </label>

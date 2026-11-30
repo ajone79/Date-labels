@@ -463,6 +463,8 @@
     const b = e.target.closest(".chip"); if (!b) return;
     $("#pd-initials").value = b.dataset.v;
     renderStaffChips(); updatePreview();
+    // One tap: print straight away (1 copy, today). Tap the product again for another.
+    $("#print-dialog").close("print");
   });
   $("#pd-initials").addEventListener("input", () => { renderStaffChips(); updatePreview(); });
   $("#pd-date").addEventListener("change", updatePreview);
