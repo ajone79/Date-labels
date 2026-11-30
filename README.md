@@ -69,11 +69,11 @@ Without step 12, after a restart tap **Connect printer** once. While the page is
 ## Using it
 
 1. Tap a product.
-2. Tap your initials.
-3. Change the date or number of copies if needed.
-4. Tap Print label.
+2. Tap your initials. It prints.
+3. Need another? Tap the product and your initials again.
 
-Settings → "Quick print" skips steps 2–4 using the last initials (only if one person uses it).
+Initials not listed: type them, then tap Print label.
+Settings → "Quick print" skips step 2 using the last initials (only if one person uses it).
 
 ## Settings
 
