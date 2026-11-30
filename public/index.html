@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1f2a37">
+<title>Date Labels</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style id="page-size">@page { size: 50mm 30mm; margin: 0; }</style>
+</head>
+<body>
+<div id="app">
+  <header class="bar">
+    <h1>Date Labels</h1>
+    <input id="search" type="search" placeholder="Search products" autocomplete="off">
+    <button id="printer-btn" class="ghost" hidden>🖨 Connect printer</button>
+    <button id="open-settings" class="ghost" aria-label="Settings">⚙︎ Settings</button>
+  </header>
+
+  <main id="home">
+    <div id="sync-note" class="note" hidden></div>
+    <div id="grid" class="grid"></div>
+    <p id="empty" class="empty" hidden>No products yet. Open <b>Settings</b> to add some.</p>
+  </main>
+
+  <!-- Print dialog -->
+  <dialog id="print-dialog">
+    <form method="dialog" id="print-form">
+      <h2 id="pd-name">Product</h2>
+      <p class="muted" id="pd-life"></p>
+
+      <label class="field-label">Your initials</label>
+      <div id="pd-staff" class="chips"></div>
+      <input id="pd-initials" maxlength="4" placeholder="Or type initials" autocapitalize="characters" autocomplete="off">
+
+      <div class="row">
+        <label>Opened / made
+          <input type="date" id="pd-date">
+        </label>
+        <label>Copies
+          <select id="pd-copies"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select>
+        </label>
+      </div>
+
+      <div class="preview-wrap"><div id="pd-preview"></div></div>
+
+      <div class="actions">
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button id="pd-print" value="print" class="primary">Print label</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings -->
+  <section id="settings" hidden>
+    <div class="settings-head">
+      <button id="close-settings" class="ghost">← Back</button>
+      <h2>Settings</h2>
+      <span id="mode-badge" class="badge"></span>
+    </div>
+
+    <div id="pin-gate" class="card">
+      <p>Enter the manager PIN to change settings.</p>
+      <form id="pin-form" class="row">
+        <input id="pin-input" type="password" inputmode="numeric" placeholder="PIN" autocomplete="current-password">
+        <button class="primary">Unlock</button>
+      </form>
+      <p id="pin-error" class="error" hidden></p>
+    </div>
+
+    <div id="settings-body" hidden>
+      <div class="card">
+        <h3>Products</h3>
+        <div id="product-list" class="plist"></div>
+        <button id="add-product" class="primary">+ Add product</button>
+      </div>
+
+      <div class="card">
+        <h3>Staff initials</h3>
+        <p class="muted">Shown as quick buttons when printing. Separate with commas.</p>
+        <input id="staff-input" placeholder="e.g. AJ, SM, KT">
+      </div>
+
+      <div class="card">
+        <h3>Printer &amp; label</h3>
+        <label>Printer
+          <select id="printer-type">
+            <option value="niimbot">Niimbot Bluetooth (B1 / B21 / D110…) – prints straight away</option>
+            <option value="system">Normal printer – uses the browser print screen</option>
+          </select>
+        </label>
+        <label id="density-wrap">Darkness (1–5) <input id="density" type="number" min="1" max="5"></label>
+        <div class="row">
+          <label>Width (mm) <input id="label-w" type="number" min="20" max="102"></label>
+          <label>Length (mm) <input id="label-h" type="number" min="15" max="200"></label>
+        </div>
+        <label class="check"><input id="show-day" type="checkbox"> Show day name (e.g. Mon)</label>
+        <label class="check"><input id="quick-print" type="checkbox"> Quick print: skip the screen if initials are remembered on this device</label>
+        <button id="test-print" class="ghost">Print a test label</button>
+      </div>
+
+      <div class="card">
+        <h3>Backup</h3>
+        <div class="row">
+          <button id="export" class="ghost">Download backup</button>
+          <label class="ghost button-like">Restore backup<input id="import" type="file" accept="application/json" hidden></label>
+        </div>
+      </div>
+
+      <div class="savebar">
+        <span id="save-status" class="muted"></span>
+        <button id="save" class="primary">Save changes</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Product editor -->
+  <dialog id="edit-dialog">
+    <form method="dialog" id="edit-form">
+      <h2 id="ed-title">Product</h2>
+      <label>Name <input id="ed-name" required maxlength="40"></label>
+      <label>Shelf life (days after opening/making) <input id="ed-days" type="number" min="0" max="3650" required></label>
+      <p class="muted">0 = use by end of the same day.</p>
+      <label>Picture</label>
+      <div class="img-row">
+        <div id="ed-img" class="thumb"></div>
+        <div>
+          <label class="ghost button-like">Choose / take photo<input id="ed-file" type="file" accept="image/*" hidden></label>
+          <button type="button" id="ed-clear-img" class="ghost">Remove picture</button>
+        </div>
+      </div>
+      <label>Tile colour (used when there's no picture) <input id="ed-color" type="color"></label>
+      <div class="actions">
+        <button type="button" id="ed-delete" class="danger">Delete</button>
+        <span class="spacer"></span>
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button value="ok" class="primary">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+</div>
+
+<!-- What actually prints -->
+<div id="print-area" aria-hidden="true"></div>
+
+<script src="https://unpkg.com/@mmote/niimbluelib@0.49.1/dist/umd/niimbluelib.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

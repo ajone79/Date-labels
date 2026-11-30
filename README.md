@@ -1,0 +1,98 @@
+# Date Labels
+
+Tap a product, tap your initials, a label prints with:
+product name, initials, date opened/made, use-by date (opened + shelf-life days).
+
+Set up for: one Android tablet/phone left on the page + a Niimbot B1 Bluetooth printer.
+Prints straight away, no print screen.
+
+## What to buy
+
+1. Printer: **Niimbot B1** (Bluetooth, labels up to 50 mm wide). Amazon UK.
+2. Labels: **Niimbot B1 50 × 30 mm** rolls. Niimbot-branded rolls are safest (they carry a chip the printer reads); cheap unbranded ones may not work.
+3. A USB charger to keep the tablet and printer powered.
+
+Other Niimbot models (B21, D110, B1 Pro) also work. If you use one, set the label size in Settings to match.
+
+## Test locally first (before Netlify)
+
+Products save on the phone only in this mode, which is fine for testing the printer.
+
+You need: a PC with Node.js installed, on the same Wi‑Fi as the phone.
+
+1. Download this repo to the PC (GitHub → Code → Download ZIP) and unzip it.
+2. Open a terminal in the folder.
+3. Run `npx serve public -l 3000`.
+4. Find the PC's IP address (Windows: `ipconfig` → IPv4 Address, e.g. 192.168.1.20).
+5. On the phone, open Chrome → go to `chrome://flags`.
+6. Search "Insecure origins treated as secure" → Enabled.
+7. In its box type `http://192.168.1.20:3000` (your PC's IP) → Relaunch.
+8. On the phone, open `http://192.168.1.20:3000`.
+9. Settings → add a couple of products → Save.
+10. Turn the Niimbot on → tap Connect printer → pick it → print a label.
+
+If it fails, screenshot the red message and send it to Claude.
+
+Optional, to test the shared product list on the PC:
+
+1. Create a file called `.env` in the folder containing `ADMIN_PIN=1234`.
+2. Run `npm install`, then `npx netlify-cli dev`.
+3. Open `http://localhost:8888` in Chrome on the PC.
+
+## Deploy the app to Netlify
+
+The shared product list needs Netlify Functions, so use Git, not drag-and-drop.
+
+1. Netlify → Add new project → Import from GitHub → pick the repo.
+2. Leave build settings as they are. Deploy.
+3. Netlify → Project configuration → Environment variables → add `ADMIN_PIN` = a PIN of your choice (scope must include Functions).
+4. Deploys → Trigger deploy.
+
+## Set up the tablet (kiosk)
+
+1. Update Chrome from the Play Store.
+2. Turn the Niimbot on. Turn Bluetooth and Location on in Android.
+3. Open your Netlify site in Chrome.
+4. Chrome menu → Add to Home screen → Install.
+5. Open Date Labels from the home screen.
+6. Settings → enter PIN → add products, photos, shelf-life days and staff initials → Save.
+7. Back → tap **Connect printer** → pick the B1 → Pair.
+8. Settings → Print a test label.
+9. Android Settings → Security → App pinning (or "Pin app") → On.
+10. Open Date Labels → Recent apps → tap its icon → Pin.
+11. Android Settings → Developer options → Stay awake → On (keeps screen on while charging).
+12. Optional, so the printer reconnects by itself after a tablet restart: open `chrome://flags` in Chrome → search "Web Bluetooth new permissions backend" → Enabled → Relaunch.
+
+Without step 12, after a restart tap **Connect printer** once. While the page is open it reconnects by itself if the printer sleeps.
+
+## Using it
+
+1. Tap a product.
+2. Tap your initials.
+3. Change the date or number of copies if needed.
+4. Tap Print label.
+
+Settings → "Quick print" skips steps 2–4 using the last initials (only if one person uses it).
+
+## Settings
+
+- Products: name, shelf-life days (0 = same day), picture (camera or upload, auto-shrunk), tile colour, order.
+- Staff initials: quick buttons on the print screen.
+- Printer: Niimbot Bluetooth, or a normal printer via the browser print screen.
+- Darkness: 1–5 (Niimbot only).
+- Label size in mm (default 50 × 30).
+- Backup: download / restore all products as a file.
+
+## Troubleshooting
+
+- "Connect printer" shows no printers: turn Location on, make sure the Niimbot phone app isn't connected to it, turn the printer off and on.
+- Print fails: tap Connect printer, try again.
+- Faint print: raise Darkness in Settings.
+- Text cut off at the sides: check the label size in Settings matches the roll.
+
+## Notes
+
+- Products are stored in Netlify Blobs and shared by every device. The tablet keeps a copy so it still prints if the internet drops.
+- Printer control uses the open-source NiimBlueLib library (loaded from unpkg). Niimbot doesn't make or support it.
+- Works in Chrome on Android, and in Chrome or Edge on Windows/Mac. Not on iPhone/iPad.
+- If you open `public/index.html` without Netlify, it saves products on that device only.

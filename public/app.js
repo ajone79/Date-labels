@@ -1,0 +1,591 @@
+(() => {
+  "use strict";
+
+  const API = "/api/config";
+  const LS_CONFIG = "dl.config";        // cached / local-mode config
+  const LS_MODE = "dl.mode";            // "server" | "local"
+  const LS_INITIALS = "dl.initials";    // last initials on this device
+  const SS_PIN = "dl.pin";
+
+  const DEFAULT_CONFIG = {
+    products: [],
+    staff: [],
+    label: { printer: "niimbot", widthMm: 50, heightMm: 30, density: 3, showDay: true, quickPrint: false },
+  };
+
+  const $ = (s) => document.querySelector(s);
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  };
+  const sess = {
+    get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
+  };
+
+  let config = clone(DEFAULT_CONFIG);
+  let mode = "local";
+  let draft = null;
+  let dirty = false;
+  let current = null;   // product being printed
+  let editing = null;   // product being edited (in draft)
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function normalise(c) {
+    const out = Object.assign(clone(DEFAULT_CONFIG), c || {});
+    out.label = Object.assign(clone(DEFAULT_CONFIG.label), (c && c.label) || {});
+    out.products = Array.isArray(out.products) ? out.products : [];
+    out.staff = Array.isArray(out.staff) ? out.staff : [];
+    return out;
+  }
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
+  function toast(msg, ms = 2200) {
+    const t = $("#toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+  }
+
+  // ---------- dates (UK) ----------
+  const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  function todayISO() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function parseISO(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+  function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + Number(n || 0)); return r; }
+  function fmt(d, showDay) {
+    const s = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getFullYear()).slice(-2)}`;
+    return showDay ? `${DAYS[d.getDay()]} ${s}` : s;
+  }
+  function lifeText(days) {
+    const n = Number(days);
+    if (n === 0) return "Use same day";
+    return n === 1 ? "1 day" : `${n} days`;
+  }
+
+  // ---------- load / save ----------
+  async function load() {
+    const cached = store.get(LS_CONFIG);
+    try {
+      const res = await fetch(API, { cache: "no-store" });
+      const isJson = (res.headers.get("content-type") || "").includes("application/json");
+      if (res.ok && isJson) {
+        mode = "server";
+        const data = await res.json();
+        config = normalise(data);
+        store.set(LS_CONFIG, JSON.stringify(config));
+        store.set(LS_MODE, "server");
+        setNote("");
+      } else {
+        // No backend (opened as a plain file, or deployed without functions).
+        mode = "local";
+        config = normalise(cached ? JSON.parse(cached) : null);
+        store.set(LS_MODE, "local");
+        setNote("");
+      }
+    } catch {
+      mode = store.get(LS_MODE) || "local";
+      config = normalise(cached ? JSON.parse(cached) : null);
+      if (mode === "server") setNote("Offline: showing the last products this device saw. Labels still print.");
+    }
+    renderGrid();
+  }
+
+  async function saveConfig(next, pin) {
+    next = normalise(next);
+    if (mode === "server") {
+      const res = await fetch(API, {
+        method: "PUT",
+        headers: { "content-type": "application/json", "x-admin-pin": pin || "" },
+        body: JSON.stringify(next),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `Save failed (${res.status})`);
+      next.updatedAt = body.updatedAt;
+    }
+    if (!store.set(LS_CONFIG, JSON.stringify(next)) && mode === "local") {
+      throw new Error("This device's storage is full. Use smaller pictures.");
+    }
+    config = next;
+    renderGrid();
+  }
+
+  function setNote(msg) { const n = $("#sync-note"); n.textContent = msg; n.hidden = !msg; }
+
+  // ---------- home grid ----------
+  function tilePic(p) {
+    if (p.image) return `<div class="pic" style="background-image:url('${p.image}')"></div>`;
+    const letter = esc((p.name || "?").trim().charAt(0).toUpperCase());
+    return `<div class="pic" style="background:${esc(p.color || "#64748b")}">${letter}</div>`;
+  }
+  function renderGrid() {
+    const q = $("#search").value.trim().toLowerCase();
+    const list = config.products.filter((p) => !q || p.name.toLowerCase().includes(q));
+    $("#grid").innerHTML = list.map((p) => `
+      <button class="tile" data-id="${esc(p.id)}">
+        ${tilePic(p)}
+        <div class="meta"><div class="name">${esc(p.name)}</div><div class="days">${esc(lifeText(p.days))}</div></div>
+      </button>`).join("");
+    $("#empty").hidden = config.products.length > 0;
+    setPrinterStatus();
+  }
+  $("#search").addEventListener("input", renderGrid);
+  $("#printer-btn").addEventListener("click", async () => {
+    try { await connectPrinter(); toast("Printer connected"); }
+    catch (err) { if (err && err.name !== "NotFoundError") toast(err.message || String(err), 5000); }
+    setPrinterStatus();
+  });
+  $("#grid").addEventListener("click", (e) => {
+    const b = e.target.closest(".tile"); if (!b) return;
+    const p = config.products.find((x) => x.id === b.dataset.id); if (!p) return;
+    const remembered = store.get(LS_INITIALS);
+    if (config.label.quickPrint && remembered) {
+      printLabels(p, remembered, todayISO(), 1);
+      return;
+    }
+    openPrintDialog(p);
+  });
+
+  // ---------- label (drawn on a canvas, same image for both print methods) ----------
+  const NIIMBOT_PX_PER_MM = 8;      // 203 dpi
+  const NIIMBOT_HEAD_PX = 384;      // B1 print head width (48 mm)
+
+  function fitFont(ctx, text, weight, maxW, startPx, minPx) {
+    let px = startPx;
+    for (; px > minPx; px -= 1) {
+      ctx.font = `${weight} ${px}px Arial, Helvetica, sans-serif`;
+      if (ctx.measureText(text).width <= maxW) break;
+    }
+    ctx.font = `${weight} ${px}px Arial, Helvetica, sans-serif`;
+    return px;
+  }
+  function wrap(ctx, text, maxW) {
+    const words = String(text).split(/\s+/); const lines = []; let line = "";
+    for (const w of words) {
+      const t = line ? line + " " + w : w;
+      if (ctx.measureText(t).width <= maxW || !line) line = t; else { lines.push(line); line = w; }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  // Draws the label. pxPerMm 8 = printer resolution.
+  function drawLabel(p, initials, dateISO, pxPerMm = NIIMBOT_PX_PER_MM, forPrinter = false) {
+    const L = config.label;
+    let W = Math.round(L.widthMm * pxPerMm);
+    const H = Math.round(L.heightMm * pxPerMm);
+    if (forPrinter && L.printer === "niimbot") W = Math.min(W, NIIMBOT_HEAD_PX);
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#000"; ctx.textBaseline = "alphabetic";
+
+    const pad = Math.round(1.5 * pxPerMm);
+    const innerW = W - pad * 2;
+    const opened = parseISO(dateISO);
+    const exp = addDays(opened, p.days);
+    const openedTxt = fmt(opened, L.showDay);
+    const expTxt = fmt(exp, L.showDay);
+
+    // Bottom block: "Use by <date>" big, and "Opened <date>  By XX" above it.
+    const rowSmall = Math.round(H * 0.15);
+    const rowBig = Math.round(H * 0.25);
+    const rule = Math.max(2, Math.round(0.3 * pxPerMm));
+    const yBigBase = H - pad;
+    const ySmallBase = yBigBase - rowBig - Math.round(rowSmall * 0.35);
+    const nameBottom = ySmallBase - rowSmall - Math.round(rowSmall * 0.3);
+
+    // Name: up to 2 lines, shrink to fit.
+    let namePx = Math.round(H * 0.26);
+    let lines;
+    for (;;) {
+      ctx.font = `bold ${namePx}px Arial, Helvetica, sans-serif`;
+      lines = wrap(ctx, p.name, innerW);
+      const fitsW = lines.every((l) => ctx.measureText(l).width <= innerW);
+      if ((lines.length <= 2 && fitsW && lines.length * namePx * 1.05 <= nameBottom - pad + 2) || namePx <= 10) break;
+      namePx -= 1;
+    }
+    lines = lines.slice(0, 2);
+    lines.forEach((l, i) => ctx.fillText(l, pad, pad + namePx * 0.88 + i * namePx * 1.05));
+
+    // Rule above opened line
+    ctx.fillRect(pad, nameBottom, innerW, rule);
+
+    // Opened line
+    const byTxt = `By ${initials}`;
+    ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`;
+    const byW = ctx.measureText(byTxt).width;
+    fitFont(ctx, `Opened ${openedTxt}`, "bold", innerW - byW - pad, rowSmall, 8);
+    ctx.fillText(`Opened ${openedTxt}`, pad, ySmallBase);
+    ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`;
+    ctx.textAlign = "right"; ctx.fillText(byTxt, W - pad, ySmallBase); ctx.textAlign = "left";
+
+    // Use by line (inverted box so it stands out)
+    const boxTop = ySmallBase + Math.round(rowSmall * 0.3);
+    ctx.fillRect(0, boxTop, W, H - boxTop);
+    ctx.fillStyle = "#fff";
+    fitFont(ctx, `USE BY ${expTxt}`, "bold", innerW, rowBig, 10);
+    ctx.textAlign = "center";
+    ctx.fillText(`USE BY ${expTxt}`, W / 2, yBigBase - Math.round(rowBig * 0.05));
+    ctx.textAlign = "left"; ctx.fillStyle = "#000";
+    return c;
+  }
+
+  // ---------- printing ----------
+  let nbClient = null;
+  function nbAvailable() { return !!(window.niimbluelib && navigator.bluetooth); }
+  function setPrinterStatus() {
+    const b = $("#printer-btn");
+    if (config.label.printer !== "niimbot") { b.hidden = true; return; }
+    b.hidden = false;
+    const on = nbClient && nbClient.isConnected();
+    b.textContent = on ? "🖨 Connected" : "🖨 Connect printer";
+    b.classList.toggle("on", !!on);
+  }
+  // Remember the BluetoothDevice the user picked, so we can reconnect without the picker
+  // (e.g. after the printer sleeps) for as long as the page stays open.
+  let btDevice = null;
+  if (navigator.bluetooth && navigator.bluetooth.requestDevice) {
+    const orig = navigator.bluetooth.requestDevice.bind(navigator.bluetooth);
+    navigator.bluetooth.requestDevice = async (opts) => { btDevice = await orig(opts); return btDevice; };
+  }
+  let reconnectTimer = null;
+  function scheduleReconnect(delayMs) {
+    clearTimeout(reconnectTimer);
+    if (!btDevice || config.label.printer !== "niimbot") return;
+    reconnectTimer = setTimeout(async () => {
+      if (nbClient && nbClient.isConnected()) return;
+      try { await connectPrinter(); } catch { scheduleReconnect(Math.min(60000, delayMs * 2)); }
+    }, delayMs);
+  }
+  async function connectPrinter() {
+    if (!navigator.bluetooth) throw new Error("This browser can't use Bluetooth. Use Chrome on Android, or Chrome/Edge on a PC.");
+    if (!window.niimbluelib) throw new Error("Printer library didn't load. Check the internet connection and reload.");
+    if (nbClient && nbClient.isConnected()) return nbClient;
+    if (nbClient) { try { await nbClient.disconnect(); } catch {} }
+    nbClient = new niimbluelib.NiimbotBluetoothClient();
+    nbClient.on("disconnect", () => { setPrinterStatus(); scheduleReconnect(3000); });
+    // Device to reuse: one picked earlier on this page, or one the browser already allows.
+    let authorizedDevice = btDevice || undefined;
+    if (!authorizedDevice) {
+      try {
+        if (navigator.bluetooth.getDevices) {
+          const devs = await navigator.bluetooth.getDevices();
+          const last = store.get("dl.printerName");
+          authorizedDevice = devs.find((d) => d.name === last);
+        }
+      } catch {}
+    }
+    const info = await nbClient.connect(authorizedDevice ? { authorizedDevice } : undefined);
+    if (authorizedDevice) btDevice = authorizedDevice;
+    if (info && info.deviceName) store.set("dl.printerName", info.deviceName);
+    // Keep the printer awake as long as the model allows.
+    try { await nbClient.setAutoShutdownTime(4); } catch {}
+    setPrinterStatus();
+    return nbClient;
+  }
+  let printing = false;
+  async function printNiimbot(p, initials, dateISO, copies) {
+    if (printing) return;
+    printing = true;
+    try {
+      const client = await connectPrinter();
+      const canvas = drawLabel(p, initials, dateISO, NIIMBOT_PX_PER_MM, true);
+      const meta = client.getModelMetadata();
+      const taskName = client.getPrintTaskType() || "B1";
+      const encoded = niimbluelib.ImageEncoder.encodeCanvas(canvas, 0, (meta && meta.printDirection) || "top");
+      const task = client.protocol.newPrintTask(taskName, {
+        totalPages: copies,
+        density: Number(config.label.density) || 3,
+        labelType: 1,
+      });
+      toast(`Printing ${copies > 1 ? copies + " × " : ""}${p.name}…`, 4000);
+      try {
+        await task.printInit();
+        await task.printPage(encoded, copies);
+        await task.waitForFinished();
+      } finally {
+        await client.protocol.printEnd();
+      }
+      toast("Printed");
+    } catch (err) {
+      toast(`Print failed: ${err.message || err}`, 5000);
+      setPrinterStatus();
+    } finally { printing = false; }
+  }
+  function printSystem(p, initials, dateISO, copies) {
+    const L = config.label;
+    const url = drawLabel(p, initials, dateISO, 12).toDataURL("image/png");
+    $("#page-size").textContent = `@page { size: ${L.widthMm}mm ${L.heightMm}mm; margin: 0; }`;
+    $("#print-area").innerHTML = Array.from({ length: copies }, () =>
+      `<img class="label-img" src="${url}" style="width:${L.widthMm}mm;height:${L.heightMm}mm">`).join("");
+    setTimeout(() => { window.print(); }, 50);
+  }
+  function printLabels(p, initials, dateISO, copies) {
+    store.set(LS_INITIALS, initials);
+    if (config.label.printer === "niimbot") return printNiimbot(p, initials, dateISO, copies);
+    return printSystem(p, initials, dateISO, copies);
+  }
+
+  // ---------- print dialog ----------
+  function selectedInitials() { return $("#pd-initials").value.trim().toUpperCase(); }
+  function renderStaffChips() {
+    const cur = selectedInitials();
+    $("#pd-staff").innerHTML = config.staff.map((s) =>
+      `<button type="button" class="chip ${s === cur ? "on" : ""}" data-v="${esc(s)}">${esc(s)}</button>`).join("");
+  }
+  function updatePreview() {
+    if (!current) return;
+    const c = drawLabel(current, selectedInitials() || "—", $("#pd-date").value || todayISO(), 8, true);
+    c.className = "label-canvas";
+    $("#pd-preview").replaceChildren(c);
+    $("#pd-print").disabled = !selectedInitials();
+  }
+  function openPrintDialog(p) {
+    current = p;
+    $("#pd-name").textContent = p.name;
+    $("#pd-life").textContent = `Shelf life: ${lifeText(p.days)}`;
+    $("#pd-initials").value = store.get(LS_INITIALS) || "";
+    $("#pd-date").value = todayISO();
+    $("#pd-copies").value = "1";
+    renderStaffChips();
+    updatePreview();
+    $("#print-dialog").showModal();
+  }
+  $("#pd-staff").addEventListener("click", (e) => {
+    const b = e.target.closest(".chip"); if (!b) return;
+    $("#pd-initials").value = b.dataset.v;
+    renderStaffChips(); updatePreview();
+  });
+  $("#pd-initials").addEventListener("input", () => { renderStaffChips(); updatePreview(); });
+  $("#pd-date").addEventListener("change", updatePreview);
+  $("#print-dialog").addEventListener("close", () => {
+    if ($("#print-dialog").returnValue !== "print" || !current) return;
+    const initials = selectedInitials();
+    if (!initials) return;
+    printLabels(current, initials, $("#pd-date").value || todayISO(), Number($("#pd-copies").value) || 1);
+  });
+
+  // ---------- settings ----------
+  function show(view) {
+    $("#home").hidden = view !== "home";
+    $(".bar").hidden = view !== "home";
+    $("#settings").hidden = view !== "settings";
+    window.scrollTo(0, 0);
+  }
+  $("#open-settings").addEventListener("click", () => {
+    show("settings");
+    $("#mode-badge").textContent = mode === "server" ? "Shared across devices" : "This device only";
+    const needPin = mode === "server" && !sess.get(SS_PIN);
+    $("#pin-gate").hidden = !needPin;
+    $("#settings-body").hidden = needPin;
+    if (!needPin) startEditing(); else setTimeout(() => $("#pin-input").focus(), 50);
+  });
+  $("#close-settings").addEventListener("click", () => {
+    if (dirty && !confirm("You have unsaved changes. Leave without saving?")) return;
+    dirty = false; show("home"); renderGrid();
+  });
+  $("#pin-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pin = $("#pin-input").value;
+    $("#pin-error").hidden = true;
+    try {
+      const res = await fetch(API + "?check=1", { method: "POST", headers: { "x-admin-pin": pin } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Wrong PIN");
+      sess.set(SS_PIN, pin);
+      $("#pin-input").value = "";
+      $("#pin-gate").hidden = true; $("#settings-body").hidden = false;
+      startEditing();
+    } catch (err) {
+      $("#pin-error").textContent = err.message; $("#pin-error").hidden = false;
+    }
+  });
+
+  function startEditing() {
+    draft = clone(config); dirty = false;
+    fillFields();
+    $("#save-status").textContent = config.updatedAt ? `Last saved ${new Date(config.updatedAt).toLocaleString("en-GB")}` : "";
+  }
+  function fillFields() {
+    $("#staff-input").value = draft.staff.join(", ");
+    $("#label-w").value = draft.label.widthMm;
+    $("#label-h").value = draft.label.heightMm;
+    $("#printer-type").value = draft.label.printer;
+    $("#density").value = draft.label.density;
+    $("#density-wrap").hidden = draft.label.printer !== "niimbot";
+    $("#show-day").checked = !!draft.label.showDay;
+    $("#quick-print").checked = !!draft.label.quickPrint;
+    renderProductList();
+  }
+  function markDirty() { dirty = true; $("#save-status").textContent = "Unsaved changes"; }
+
+  function renderProductList() {
+    $("#product-list").innerHTML = draft.products.map((p, i) => `
+      <div class="pitem" data-id="${esc(p.id)}">
+        <div class="thumb" style="${p.image ? `background-image:url('${p.image}')` : `background:${esc(p.color || "#64748b")}`}">${p.image ? "" : esc((p.name || "?").charAt(0).toUpperCase())}</div>
+        <div class="grow"><b>${esc(p.name)}</b><div class="muted">${esc(lifeText(p.days))}</div></div>
+        <div class="move">
+          <button type="button" data-move="-1" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+          <button type="button" data-move="1" ${i === draft.products.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+        </div>
+      </div>`).join("") || `<p class="muted">No products yet.</p>`;
+  }
+  $("#product-list").addEventListener("click", (e) => {
+    const row = e.target.closest(".pitem"); if (!row) return;
+    const idx = draft.products.findIndex((p) => p.id === row.dataset.id);
+    const mv = e.target.closest("[data-move]");
+    if (mv) {
+      const j = idx + Number(mv.dataset.move);
+      [draft.products[idx], draft.products[j]] = [draft.products[j], draft.products[idx]];
+      markDirty(); renderProductList(); return;
+    }
+    openEditor(draft.products[idx]);
+  });
+
+  const COLORS = ["#0f766e", "#b45309", "#7c3aed", "#be123c", "#1d4ed8", "#15803d", "#a16207", "#475569"];
+  $("#add-product").addEventListener("click", () => {
+    openEditor({ id: uid(), name: "", days: 3, image: "", color: COLORS[draft.products.length % COLORS.length], _new: true });
+  });
+
+  let edImage = "";
+  function setEdImage(src, color, name) {
+    edImage = src || "";
+    const el = $("#ed-img");
+    el.style.background = edImage ? `center/cover url('${edImage}')` : (color || "#64748b");
+    el.textContent = edImage ? "" : (name || "?").charAt(0).toUpperCase();
+  }
+  function openEditor(p) {
+    editing = p;
+    $("#ed-title").textContent = p._new ? "Add product" : "Edit product";
+    $("#ed-name").value = p.name;
+    $("#ed-days").value = p.days;
+    $("#ed-color").value = p.color || "#64748b";
+    $("#ed-delete").hidden = !!p._new;
+    setEdImage(p.image, p.color, p.name);
+    $("#edit-dialog").showModal();
+  }
+  $("#ed-color").addEventListener("input", () => setEdImage(edImage, $("#ed-color").value, $("#ed-name").value));
+  $("#ed-clear-img").addEventListener("click", () => setEdImage("", $("#ed-color").value, $("#ed-name").value));
+  $("#ed-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try { setEdImage(await resizeImage(f, 320, 0.72), $("#ed-color").value, $("#ed-name").value); }
+    catch { toast("Couldn't read that picture"); }
+  });
+  $("#ed-delete").addEventListener("click", () => {
+    if (!confirm(`Delete ${editing.name}?`)) return;
+    draft.products = draft.products.filter((p) => p.id !== editing.id);
+    $("#edit-dialog").close("deleted");
+    markDirty(); renderProductList();
+  });
+  $("#edit-dialog").addEventListener("close", () => {
+    if ($("#edit-dialog").returnValue !== "ok" || !editing) return;
+    const name = $("#ed-name").value.trim();
+    if (!name) return;
+    const updated = { id: editing.id, name, days: Math.max(0, parseInt($("#ed-days").value, 10) || 0), image: edImage, color: $("#ed-color").value };
+    const i = draft.products.findIndex((p) => p.id === editing.id);
+    if (i >= 0) draft.products[i] = updated; else draft.products.push(updated);
+    editing = null; markDirty(); renderProductList();
+  });
+
+  function resizeImage(file, max, quality) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+      img.src = url;
+    });
+  }
+
+  $("#staff-input").addEventListener("input", () => {
+    draft.staff = $("#staff-input").value.split(/[,\s]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
+    draft.staff = [...new Set(draft.staff)];
+    markDirty();
+  });
+  for (const [sel, key, num] of [["#label-w", "widthMm", 1], ["#label-h", "heightMm", 1], ["#density", "density", 2], ["#printer-type", "printer", 3], ["#show-day", "showDay"], ["#quick-print", "quickPrint"]]) {
+    $(sel).addEventListener("input", () => {
+      const el = $(sel);
+      draft.label[key] = num === 1 ? Math.max(10, Number(el.value) || 0)
+        : num === 2 ? Math.min(5, Math.max(1, Number(el.value) || 3))
+        : num === 3 ? el.value : el.checked;
+      if (key === "printer") $("#density-wrap").hidden = el.value !== "niimbot";
+      markDirty();
+    });
+  }
+  $("#test-print").addEventListener("click", () => {
+    const saved = config; const savedInitials = store.get(LS_INITIALS);
+    config = normalise(draft);
+    Promise.resolve(printLabels({ name: "Test label – long product name", days: 3 }, "AB", todayISO(), 1))
+      .finally(() => { config = saved; if (savedInitials) store.set(LS_INITIALS, savedInitials); setPrinterStatus(); });
+  });
+
+  $("#save").addEventListener("click", async () => {
+    $("#save").disabled = true; $("#save-status").textContent = "Saving…";
+    try {
+      await saveConfig(draft, sess.get(SS_PIN));
+      dirty = false;
+      $("#save-status").textContent = mode === "server" ? "Saved. All devices will see this." : "Saved on this device.";
+      toast("Saved");
+    } catch (err) {
+      $("#save-status").textContent = err.message;
+      if (/PIN/i.test(err.message)) { sessionStorage.removeItem(SS_PIN); }
+    } finally { $("#save").disabled = false; }
+  });
+
+  $("#export").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(normalise(draft), null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = `date-labels-backup-${todayISO()}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  $("#import").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try {
+      const data = normalise(JSON.parse(await f.text()));
+      draft = data; startEditingFromDraft(); markDirty();
+      toast("Backup loaded. Press Save to keep it.");
+    } catch { toast("That file isn't a valid backup"); }
+  });
+  function startEditingFromDraft() {
+    const d = draft; startEditing(); draft = d;
+    fillFields();
+  }
+
+  // Refresh products when a tablet comes back to the app.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !$("#home").hidden) load();
+  });
+
+  // Keep the screen on (kiosk use).
+  let wakeLock = null;
+  async function keepAwake() {
+    try { if ("wakeLock" in navigator && document.visibilityState === "visible") wakeLock = await navigator.wakeLock.request("screen"); } catch {}
+  }
+  document.addEventListener("visibilitychange", keepAwake);
+
+  load().then(async () => {
+    keepAwake();
+    // If the browser already allows the printer, connect without a tap.
+    if (config.label.printer === "niimbot" && navigator.bluetooth && navigator.bluetooth.getDevices && window.niimbluelib) {
+      try {
+        const devs = await navigator.bluetooth.getDevices();
+        const d = devs.find((x) => x.name === store.get("dl.printerName"));
+        if (d) { btDevice = d; await connectPrinter(); }
+      } catch {}
+    }
+  });
+
+  if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js"); } catch {} }
+})();
