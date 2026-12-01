@@ -273,6 +273,102 @@
     printLabels(item, getWho(), todayISO(), Number($("#fr-copies").value) || 1);
   });
 
+  // ---------- scan packaging (photo -> Groq vision -> editable label) ----------
+  const LS_GROQ_KEY = "dl.groqKey", LS_GROQ_MODEL = "dl.groqModel", GROQ_DEFAULT_MODEL = "qwen/qwen3.8-27b";
+  const SCAN_PROMPT = `You are reading a photo of food packaging in a UK kitchen. Return ONLY a JSON object:
+{"product": string|null, "date": string|null, "date_type": "use_by"|"best_before"|null, "batch": string|null}
+- product: short product name a chef would write, including the variety/flavour (e.g. "Heinz Vegan Mayo", "Strawberry Puree"). Max 40 characters.
+- date: the use-by or best-before date printed on the pack, as DD/MM/YY. If only month and year, use the last day of that month. Day comes before month (UK).
+- date_type: "use_by" if marked Use by / Use before / UB, "best_before" if marked Best before / BB / BBE / Best by. If unmarked, "best_before".
+- batch: the batch / lot code exactly as printed (often after L, LOT, Batch, or next to the date). Not barcodes.
+Use null for anything you cannot read clearly. Do not guess.`;
+  let scanImg = null;
+  function scanItem() {
+    return { scan: true, name: $("#sc-name").value.trim(), date: $("#sc-date").value.trim(), dateType: $("#sc-type").value, batch: $("#sc-batch").value.trim(), days: 0 };
+  }
+  function scanPreview() {
+    const c = drawLabel(scanItem(), "", todayISO(), 8, true);
+    c.className = "label-canvas";
+    $("#sc-preview").replaceChildren(c);
+  }
+  ["#sc-name", "#sc-date", "#sc-batch"].forEach((id) => $(id).addEventListener("input", scanPreview));
+  $("#sc-type").addEventListener("change", scanPreview);
+  $("#open-scan").addEventListener("click", () => {
+    if (!store.get(LS_GROQ_KEY)) { toast("Add your Groq API key in Settings first", 4000); return; }
+    $("#scan-file").click();
+  });
+  $("#sc-retake").addEventListener("click", () => $("#scan-file").click());
+  $("#scan-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try { scanImg = await resizeImage(f, 1280, 0.82); } catch { toast("Couldn't read that photo"); return; }
+    $("#sc-photo").src = scanImg;
+    for (const id of ["#sc-name", "#sc-date", "#sc-batch"]) $(id).value = "";
+    $("#sc-type").value = "use_by"; $("#sc-copies").value = "1";
+    $("#sc-status").textContent = "Reading the packaging…";
+    $("#sc-print").disabled = true;
+    scanPreview();
+    if (!$("#scan-dialog").open) $("#scan-dialog").showModal();
+    try {
+      const r = await groqRead(scanImg);
+      $("#sc-name").value = r.product || "";
+      $("#sc-date").value = r.date || "";
+      $("#sc-type").value = r.date_type === "best_before" ? "best_before" : "use_by";
+      $("#sc-batch").value = r.batch || "";
+      $("#sc-status").textContent = "Check everything below matches the pack, fix anything wrong, then Print.";
+    } catch (err) {
+      $("#sc-status").textContent = `Couldn't read it automatically (${err.message || err}). Type the details in, or Retake.`;
+    }
+    $("#sc-print").disabled = false;
+    scanPreview();
+  });
+  $("#scan-dialog").addEventListener("close", () => {
+    if ($("#scan-dialog").returnValue !== "print") return;
+    const item = scanItem();
+    if (!item.name) { toast("Add a product name first"); return; }
+    printLabels(item, getWho(), todayISO(), Number($("#sc-copies").value) || 1);
+  });
+
+  async function groqRead(dataUrl) {
+    const key = (store.get(LS_GROQ_KEY) || "").trim();
+    const model = (store.get(LS_GROQ_MODEL) || "").trim() || GROQ_DEFAULT_MODEL;
+    const body = {
+      model, temperature: 0, max_completion_tokens: 1024,
+      response_format: { type: "json_object" },
+      messages: [{ role: "user", content: [{ type: "text", text: SCAN_PROMPT }, { type: "image_url", image_url: { url: dataUrl } }] }],
+    };
+    const url = "https://api.groq.com/openai/v1/chat/completions";
+    const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+    let status, data;
+    const http = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins.CapacitorHttp;
+    if (http) {   // native request: no CORS limits inside the Android app
+      const res = await http.request({ url, method: "POST", headers, data: body, connectTimeout: 30000, readTimeout: 60000 });
+      status = res.status; data = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+    } else {
+      const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+      status = res.status; data = await res.json().catch(() => ({}));
+    }
+    if (status === 401) throw new Error("Groq key not accepted");
+    if (status === 429) throw new Error("Groq limit reached, try again in a minute");
+    if (status < 200 || status >= 300) throw new Error((data && data.error && data.error.message) || `Groq error ${status}`);
+    let txt = String(data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || "");
+    txt = txt.replace(/<think>[\s\S]*?<\/think>/g, "");
+    const m = txt.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error("no answer");
+    const r = JSON.parse(m[0]);
+    if (r.date) r.date = normDate(String(r.date));
+    return r;
+  }
+  // Tidy a date into DD/MM/YY where possible
+  function normDate(s) {
+    const t = s.trim();
+    let m = t.match(/^(\d{1,2})[\/.\- ](\d{1,2})[\/.\- ](\d{2,4})$/);
+    if (m) return `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${m[3].slice(-2)}`;
+    m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return `${m[3]}/${m[2]}/${m[1].slice(-2)}`;
+    return t;
+  }
+
   // ---------- label (drawn on a canvas, same image for both print methods) ----------
   const NIIMBOT_PX_PER_MM = 8;      // 203 dpi
   const NIIMBOT_HEAD_PX = 384;      // B1 print head width (48 mm)
@@ -299,6 +395,7 @@
   // Draws the label. pxPerMm 8 = printer resolution.
   function drawLabel(p, initials, dateISO, pxPerMm = NIIMBOT_PX_PER_MM, forPrinter = false) {
     if (p.free) return drawFreeLabel(p, initials, dateISO, pxPerMm, forPrinter);
+    if (p.scan) return drawScanLabel(p, pxPerMm, forPrinter);
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
     const H = Math.round(L.heightMm * pxPerMm);
@@ -396,6 +493,44 @@
     ctx.textAlign = "center";
     for (const l of lines) { if (y > bottom + px * 0.2) break; ctx.fillText(l, W / 2, y); y += px * 1.08; }
     ctx.textAlign = "left";
+    return c;
+  }
+
+  // Scanned-packaging label: product name, "Batch ...", and the pack's own use-by / best-before date.
+  function drawScanLabel(p, pxPerMm, forPrinter) {
+    const L = config.label;
+    let W = Math.round(L.widthMm * pxPerMm);
+    const H = Math.round(L.heightMm * pxPerMm);
+    if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#000";
+    const pad = Math.round(1.5 * pxPerMm), innerW = W - pad * 2;
+    const rowSmall = Math.round(H * 0.15), rowBig = Math.round(H * 0.25);
+    const rule = Math.max(2, Math.round(0.3 * pxPerMm));
+    const yBigBase = H - pad;
+    const ySmallBase = yBigBase - rowBig - Math.round(rowSmall * 0.35);
+    const nameBottom = ySmallBase - rowSmall - Math.round(rowSmall * 0.3);
+    let namePx = Math.round(H * 0.26), lines;
+    for (;;) {
+      ctx.font = `bold ${namePx}px Arial, Helvetica, sans-serif`;
+      lines = wrap(ctx, p.name || " ", innerW);
+      const fitsW = lines.every((l) => ctx.measureText(l).width <= innerW);
+      if ((lines.length <= 2 && fitsW && lines.length * namePx * 1.05 <= nameBottom - pad + 2) || namePx <= 10) break;
+      namePx -= 1;
+    }
+    lines.slice(0, 2).forEach((l, i) => ctx.fillText(l, pad, pad + namePx * 0.88 + i * namePx * 1.05));
+    ctx.fillRect(pad, nameBottom, innerW, rule);
+    const batch = p.batch ? `Batch ${p.batch}` : "Batch —";
+    fitFont(ctx, batch, "bold", innerW, rowSmall, 8);
+    ctx.fillText(batch, pad, ySmallBase);
+    const boxTop = ySmallBase + Math.round(rowSmall * 0.3);
+    ctx.fillRect(0, boxTop, W, H - boxTop);
+    ctx.fillStyle = "#fff";
+    const big = `${p.dateType === "best_before" ? "BB" : "USE BY"} ${p.date || "—"}`;
+    fitFont(ctx, big, "bold", innerW, rowBig, 10);
+    ctx.textAlign = "center"; ctx.fillText(big, W / 2, yBigBase - Math.round(rowBig * 0.05));
+    ctx.textAlign = "left"; ctx.fillStyle = "#000";
     return c;
   }
 
@@ -832,6 +967,8 @@
   }
   function fillFields() {
     $("#staff-input").value = draft.staff.join(", ");
+    $("#groq-key").value = store.get("dl.groqKey") || "";
+    $("#groq-model").value = store.get("dl.groqModel") || "";
     $("#label-w").value = draft.label.widthMm;
     $("#label-off").value = draft.label.offsetMm || 0;
     $("#label-preset").value = PRESETS.includes(`${draft.label.widthMm}x${draft.label.heightMm}`) ? `${draft.label.widthMm}x${draft.label.heightMm}` : "custom";
@@ -963,6 +1100,8 @@
     });
   }
 
+  $("#groq-key").addEventListener("input", () => store.set("dl.groqKey", $("#groq-key").value.trim()));
+  $("#groq-model").addEventListener("input", () => store.set("dl.groqModel", $("#groq-model").value.trim()));
   $("#staff-input").addEventListener("input", () => {
     draft.staff = $("#staff-input").value.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
     draft.staff = [...new Set(draft.staff)];

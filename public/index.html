@@ -17,6 +17,8 @@
     <h1>Date Labels</h1>
     <input id="search" type="search" placeholder="Search products" autocomplete="off">
     <button id="printer-btn" class="ghost" hidden>🖨 Connect printer</button>
+    <button id="open-scan" class="ghost">📷 Scan</button>
+    <input id="scan-file" type="file" accept="image/*" capture="environment" hidden>
     <button id="open-free" class="ghost">✎ Free label</button>
     <button id="open-settings" class="ghost" aria-label="Settings">⚙︎ Settings</button>
     <div id="who" class="who" role="group" aria-label="Who is printing">
@@ -92,6 +94,37 @@
     </form>
   </dialog>
 
+  <!-- Scan packaging -->
+  <dialog id="scan-dialog">
+    <form method="dialog" id="scan-form">
+      <h2>Scanned label</h2>
+      <p class="muted" id="sc-status"></p>
+      <div class="scan-top">
+        <img id="sc-photo" alt="">
+        <div class="grow">
+          <label>Product <input id="sc-name" maxlength="60"></label>
+          <div class="row">
+            <label>Date type
+              <select id="sc-type"><option value="use_by">Use by</option><option value="best_before">Best before</option></select>
+            </label>
+            <label>Date (DD/MM/YY) <input id="sc-date" maxlength="10" inputmode="numeric" placeholder="e.g. 12/05/27"></label>
+          </div>
+          <label>Batch / lot <input id="sc-batch" maxlength="30"></label>
+        </div>
+      </div>
+      <label>Copies
+        <select id="sc-copies"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select>
+      </label>
+      <div class="preview-wrap"><div id="sc-preview"></div></div>
+      <div class="actions">
+        <button type="button" id="sc-retake" class="ghost">📷 Retake</button>
+        <span class="spacer"></span>
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button value="print" class="primary" id="sc-print">Print</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Settings -->
   <section id="settings" hidden>
     <div class="settings-head">
@@ -153,6 +186,13 @@
         <label class="check"><input id="quick-print" type="checkbox"> Quick print: skip the screen if initials are remembered on this device</label>
         <div class="row"><button id="test-print" class="ghost">Print a test label</button><button id="forget-printer" class="ghost" type="button">Change printer</button><button id="printer-info-btn" class="ghost" type="button">Printer info</button></div>
         <pre id="printer-info" class="muted" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px"></pre>
+      </div>
+
+      <div class="card">
+        <h3>Scan packaging (Groq AI)</h3>
+        <p class="muted">Needed for 📷 Scan. Get a free key at console.groq.com → API Keys. Saved on this device only, not in backups.</p>
+        <label>Groq API key <input id="groq-key" type="password" autocomplete="off" placeholder="gsk_…"></label>
+        <label>Model <input id="groq-model" autocomplete="off" placeholder="qwen/qwen3.8-27b"></label>
       </div>
 
       <div class="card">

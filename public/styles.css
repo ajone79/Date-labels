@@ -158,3 +158,10 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .copies-grid button { min-height: 72px; font-size: 28px; font-weight: 700; }
 textarea { font: inherit; color: inherit; width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 12px; font-size: 20px; resize: vertical; }
 #fr-preview .label-canvas { max-width: 100%; height: auto; width: 300px; image-rendering: pixelated; }
+
+/* Scan dialog */
+.scan-top { display: flex; gap: 14px; align-items: flex-start; }
+.scan-top .grow { flex: 1; min-width: 0; }
+#sc-photo { width: 110px; max-height: 150px; object-fit: contain; border-radius: 8px; background: #fff; flex-shrink: 0; margin-top: 10px; }
+#sc-preview .label-canvas { max-width: 100%; height: auto; width: 300px; image-rendering: pixelated; }
+#scan-dialog { width: min(640px, calc(100vw - 24px)); }
