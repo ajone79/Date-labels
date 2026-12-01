@@ -328,7 +328,9 @@
     head.width = NIIMBOT_HEAD_PX; head.height = label.height;
     const ctx = head.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, head.width, head.height);
-    ctx.drawImage(label, Math.round((NIIMBOT_HEAD_PX - label.width) / 2) + off, 0);
+    // M110: the right-hand roll guide is fixed, so narrow rolls sit against the right edge of the head
+    const x = label.width < NIIMBOT_HEAD_PX ? NIIMBOT_HEAD_PX - label.width : Math.round((NIIMBOT_HEAD_PX - label.width) / 2);
+    ctx.drawImage(label, x + off, 0);
     return head;
   }
 
