@@ -10,7 +10,8 @@
   const DEFAULT_CONFIG = {
     products: [],
     staff: [],
-    shelfOptions: [7, 10, 21, 28, 56, 84, 168],
+    shelfOptions: [7, 10, 15, 20, 21, 28, 56, 84, 168],
+    shelfOptionsV: 2,
     label: { printer: "phomemo", widthMm: 50, heightMm: 30, offsetMm: 0, density: 3, showDay: true, quickPrint: false },
   };
 
@@ -38,6 +39,7 @@
     out.products = Array.isArray(out.products) ? out.products : [];
     out.staff = Array.isArray(out.staff) ? out.staff : [];
     if (!Array.isArray(out.shelfOptions) || !out.shelfOptions.length) out.shelfOptions = clone(DEFAULT_CONFIG.shelfOptions);
+    if (!(c && c.shelfOptionsV >= 2)) { out.shelfOptions = [...new Set([...out.shelfOptions, 15, 20])]; out.shelfOptionsV = 2; }
     return out;
   }
   function esc(s) {
