@@ -15,6 +15,31 @@ Prints straight away, no print screen.
 
 Also supported (Settings → Printer): Niimbot B1/B21/D110, or any normal printer via the browser print screen.
 
+## Android app (no Netlify needed)
+
+The app also comes as an Android APK. Products are stored on the tablet. Use Settings → Backup to keep a copy.
+
+### Get the APK
+1. GitHub repo → Actions → "Build Android APK" → latest green run.
+2. Under Artifacts, download `date-labels-apk` and unzip it to get `date-labels.apk`.
+3. Send it to the tablet (Google Drive, email, or USB cable).
+
+### Install and set up
+1. On the tablet, open `date-labels.apk`.
+2. Allow "Install unknown apps" for the app you opened it from when asked → Install.
+3. Open Date Labels. Allow Bluetooth / Nearby devices (and Location if asked).
+4. Settings → add products, photos, shelf-life days and staff initials → Save.
+5. Turn the M110 on → Back → tap Connect printer → pick the M110.
+6. Settings → Print a test label.
+7. Pin the app: Android Settings → Security → App pinning → On, then Recent apps → Date Labels icon → Pin.
+
+The app keeps the screen on, remembers the printer and reconnects to it by itself.
+Settings → Change printer picks a different one.
+
+### Update the app
+1. Download the newer APK the same way.
+2. Open it on the tablet → Update. Products are kept.
+
 ## Test locally first (before Netlify)
 
 Products save on the phone only in this mode, which is fine for testing the printer.
