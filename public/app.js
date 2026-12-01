@@ -348,9 +348,11 @@ Use null for anything you cannot read clearly. Do not guess.`;
       const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
       status = res.status; data = await res.json().catch(() => ({}));
     }
-    if (status === 401) throw new Error("Groq key not accepted");
-    if (status === 429) throw new Error("Groq limit reached, try again in a minute");
-    if (status < 200 || status >= 300) throw new Error((data && data.error && data.error.message) || `Groq error ${status}`);
+    if (status < 200 || status >= 300) {
+      const msg = (data && data.error && (data.error.message || data.error.code)) || "";
+      const why = status === 401 ? "Groq key not accepted" : status === 429 ? "Groq says limit reached" : `Groq error ${status}`;
+      throw new Error(msg ? `${why}: ${msg}` : why);
+    }
     let txt = String(data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || "");
     txt = txt.replace(/<think>[\s\S]*?<\/think>/g, "");
     const m = txt.match(/\{[\s\S]*\}/);
