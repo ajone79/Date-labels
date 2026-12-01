@@ -109,6 +109,18 @@ Settings → "Quick print" skips step 2 using the last initials (only if one per
 - Label size in mm (default 50 × 30).
 - Backup: download / restore all products as a file.
 
+## Shared settings (Supabase)
+
+- Supabase account: org "Ajone work", project **date-labels** (London, eu-west-2), URL https://eageecodtuyjjoxjswfn.supabase.co
+- One table `public.date_labels` (one row per site code) and three functions: `dl_get_config`, `dl_check_pin`, `dl_save_config`. Script: `supabase/date_labels.sql`.
+- The app has the project URL and public key built in (`public/app.js`, `SB_URL` / `SB_KEY`).
+- Each site: Settings → Share across devices → site code + PIN → Create (first device) / Join (others).
+- Forgotten PIN: Supabase → Table Editor → date_labels → delete that site's row, then Create again from a device that has the list.
+
+## Share one printer between tablets
+
+Settings → tick "Share this printer". The app connects only while printing, then lets go so another tablet can use it.
+
 ## Troubleshooting
 
 - "Connect printer" shows no printers: turn Location on, close the Phomemo/Niimbot phone app so it isn't holding the printer, turn the printer off and on.

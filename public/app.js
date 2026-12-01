@@ -71,13 +71,13 @@
   }
 
   // ---------- shared list in Supabase (site code + manager PIN) ----------
-  const SB_URL = "__SB_URL__";
-  const SB_KEY = "__SB_KEY__";
+  const SB_URL = "https://eageecodtuyjjoxjswfn.supabase.co";   // Supabase project "date-labels" (org "Ajone work")
+  const SB_KEY = "sb_publishable_BGZDprytDm1ieYa4Y9XQxw_eK0dAQsL";   // public key, safe to ship
   const LS_SITE = "dl.site";
-  function sbOn() { return !!store.get(LS_SITE) && !SB_URL.startsWith("__"); }
+  function sbOn() { return !!store.get(LS_SITE); }
   async function sbRpc(fn, args) {
     const url = `${SB_URL}/rest/v1/rpc/${fn}`;
-    const headers = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" };
+    const headers = { apikey: SB_KEY, "Content-Type": "application/json" };
     let status, data;
     const http = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins.CapacitorHttp;
     if (http) {
