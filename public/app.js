@@ -322,7 +322,7 @@
     "e7810a71-73ae-499d-8c15-faa9aef0c3f2", "49535343-fe7d-4ae5-8fa9-9fafd205e455"];
   const ph = { device: null, char: null, timer: null };
   // Diagnostics shown in Settings → Printer info
-  const diag = { device: "", services: [], chosen: "", mtu: "", mode: "", sent: 0, lastError: "", at: "" };
+  const diag = { device: "", services: [], chosen: "", mtu: "", mode: "", sent: 0, lastError: "", at: "", replies: [] };
   // Pick the printer's data channel: prefer the Phomemo ff02 characteristic, then anything writable in ff00, then any writable.
   function pickWritable(list) {
     const all = [];
@@ -356,7 +356,7 @@
       id = d.deviceId; store.set("dl.phName", d.name || "");
     }
     if (nat.listening !== id) {
-      await BLE.addListener(`disconnected|${id}`, () => { nat.connected = false; setPrinterStatus(); natScheduleReconnect(3000); });
+      await BLE.addListener(`disconnected|${id}`, () => { nat.connected = false; setPrinterStatus(); if (!nat.refreshing) natScheduleReconnect(3000); });
       nat.listening = id;
     }
     try { await BLE.connect({ deviceId: id, timeout: 10000 }); }
@@ -365,26 +365,61 @@
     const list = (res.services || []).map((sv) => ({ uuid: sv.uuid, chars: (sv.characteristics || []).map((c) => ({ uuid: c.uuid, write: !!(c.properties && c.properties.write), wnr: !!(c.properties && c.properties.writeWithoutResponse), notify: !!(c.properties && c.properties.notify) })) }));
     const sel = pickWritable(list);
     nat.svc = sel ? sel.svc : null; nat.chr = sel ? sel.uuid : null;
-    nat.useResp = !!(sel && sel.write); nat.wnr = !!(sel && sel.wnr);
+    nat.wnr = !!(sel && sel.wnr);
     diag.device = (store.get("dl.phName") || "") + " " + id; diag.services = describe(list);
     diag.chosen = sel ? sel.svc.slice(4, 8) + "/" + sel.uuid.slice(4, 8) : "none";
-    diag.mode = nat.useResp ? "write with response" : "write without response";
+    diag.mode = nat.wnr ? "write without response" : "write with response";
+    nat.notify = (list.find((x) => x.uuid.toLowerCase().startsWith("0000ff00")) || { chars: [] }).chars.find((c) => c.notify) || null;
     if (!nat.chr) { try { await BLE.disconnect({ deviceId: id }); } catch {} throw new Error("Connected, but couldn't find the printer's data channel. Is this a Phomemo M110/M120?"); }
     try { nat.mtu = (await BLE.getMtu({ deviceId: id })).value || 23; } catch {}
     diag.mtu = nat.mtu;
     nat.deviceId = id; store.set("dl.phDeviceId", id);
-    nat.connected = true;
+    nat.connected = true; nat.connectedAt = Date.now();
+    if (nat.notify) {
+      try {
+        const key = `notification|${id}|${nat.svc}|${nat.notify.uuid}`;
+        if (nat.notifyKey !== key) { await BLE.addListener(key, (ev) => logReply(ev && ev.value)); nat.notifyKey = key; }
+        await BLE.startNotifications({ deviceId: id, service: nat.svc, characteristic: nat.notify.uuid });
+      } catch (e) { diag.lastError = "notify: " + (e.message || e); }
+    }
     setPrinterStatus();
     return nat;
   }
   async function natWrite(bytes) {
-    const CHUNK = Math.max(20, Math.min(100, nat.mtu - 3));
+    const CHUNK = Math.max(20, Math.min(128, nat.mtu - 3));
     for (let i = 0; i < bytes.length; i += CHUNK) {
       const value = toHex(bytes.subarray(i, i + CHUNK));
       const args = { deviceId: nat.deviceId, service: nat.svc, characteristic: nat.chr, value };
-      if (nat.useResp) await BLE.write(args);
-      else { await BLE.writeWithoutResponse(args); await new Promise((r) => setTimeout(r, 20)); }
+      if (nat.wnr) { await BLE.writeWithoutResponse(args); await new Promise((r) => setTimeout(r, 20)); }
+      else await BLE.write(args);
       diag.sent += Math.min(CHUNK, bytes.length - i);
+    }
+  }
+  function logReply(v) {
+    let hex = typeof v === "string" ? v : "";
+    if (v && v.buffer) hex = toHex(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    hex = hex.replace(/\s+/g, "").replace(/(..)/g, "$1 ").trim();
+    diag.replies.push(new Date().toLocaleTimeString("en-GB") + "  " + hex);
+    if (diag.replies.length > 12) diag.replies.shift();
+  }
+  // Unpaired M110 links go stale after ~30 s: reconnect before a job if the link is older than 20 s.
+  async function phFreshLink() {
+    if (NATIVE) {
+      if (nat.connected && Date.now() - (nat.connectedAt || 0) > 20000) {
+        nat.refreshing = true;
+        try { await BLE.disconnect({ deviceId: nat.deviceId }); } catch {}
+        nat.connected = false;
+        await new Promise((r) => setTimeout(r, 300));
+        try { await natConnect(); } finally { nat.refreshing = false; }
+      }
+      return;
+    }
+    if (ph.device && ph.device.gatt.connected && Date.now() - (ph.connectedAt || 0) > 20000) {
+      ph.refreshing = true;
+      try { ph.device.gatt.disconnect(); } catch {}
+      ph.char = null;
+      await new Promise((r) => setTimeout(r, 300));
+      try { await phConnect(); } finally { ph.refreshing = false; }
     }
   }
   async function natForget() {
@@ -431,29 +466,38 @@
       dev.addEventListener("gattserverdisconnected", () => {
         ph.char = null; setPrinterStatus();
         clearTimeout(ph.timer);
+        if (ph.refreshing) return;
         const retry = (ms) => { ph.timer = setTimeout(() => phConnect().then(setPrinterStatus).catch(() => retry(Math.min(60000, ms * 2))), ms); };
         if (config.label.printer === "phomemo") retry(3000);
       });
     }
     const server = await ph.device.gatt.connect();
     ph.char = await phFindChar(server);
+    ph.connectedAt = Date.now();
+    try {
+      const svc = ph.char && ph.char.service;
+      const chars = svc ? await svc.getCharacteristics() : [];
+      const n = chars.find((c) => c.properties.notify);
+      if (n) { n.addEventListener("characteristicvaluechanged", (e) => logReply(e.target.value)); await n.startNotifications(); }
+    } catch (e) { diag.lastError = "notify: " + (e.message || e); }
     if (!ph.char) throw new Error("Connected, but couldn't find the printer's data channel. Is this a Phomemo M110/M120/M200?");
     setPrinterStatus();
     return ph;
   }
   async function phWrite(bytes) {
     if (NATIVE) return natWrite(bytes);
-    const CHUNK = 100;
+    const CHUNK = 128;
     const c = ph.char;
-    diag.mode = c.properties.write ? "write with response" : "write without response";
+    diag.mode = c.properties.writeWithoutResponse ? "write without response" : "write with response";
     for (let i = 0; i < bytes.length; i += CHUNK) {
       const part = bytes.subarray(i, i + CHUNK);
-      if (c.properties.write && c.writeValueWithResponse) await c.writeValueWithResponse(part);
-      else if (c.writeValueWithoutResponse) { await c.writeValueWithoutResponse(part); await new Promise((r) => setTimeout(r, 20)); }
+      if (c.properties.writeWithoutResponse && c.writeValueWithoutResponse) { await c.writeValueWithoutResponse(part); await new Promise((r) => setTimeout(r, 20)); }
+      else if (c.writeValueWithResponse) await c.writeValueWithResponse(part);
       else await c.writeValue(part);
       diag.sent += part.length;
     }
   }
+
 
   // Canvas -> 1-bit rows, MSB first, black = 1.
   function phRaster(canvas) {
@@ -469,19 +513,26 @@
     }
     return { bpr, rows: H, data: out };
   }
+  // Job as separate steps with pauses, matching known-working M110 clients (phomemo-tools / phomymo).
   function phJob(r, density) {
-    const dens = [4, 6, 8, 10, 12][Math.min(5, Math.max(1, density)) - 1];
-    const parts = [Uint8Array.from([0x1b, 0x40]), Uint8Array.from([0x1b, 0x4e, 0x0d, 0x02, 0x1b, 0x4e, 0x04, dens, 0x1f, 0x11, 0x0a])]; // speed, darkness, gap labels
+    const dens = [6, 8, 10, 12, 14][Math.min(5, Math.max(1, density)) - 1];
+    const steps = [
+      { b: Uint8Array.from([0x1b, 0x4e, 0x0d, 0x05]), wait: 30 },   // speed
+      { b: Uint8Array.from([0x1b, 0x4e, 0x04, dens]), wait: 30 },   // darkness
+      { b: Uint8Array.from([0x1f, 0x11, 0x0a]), wait: 30 },         // labels with gaps
+    ];
+    const raster = [];
     for (let y = 0; y < r.rows; y += 255) {
       const n = Math.min(255, r.rows - y);
-      parts.push(Uint8Array.from([0x1d, 0x76, 0x30, 0x00, r.bpr & 0xff, r.bpr >> 8, n & 0xff, n >> 8]));
-      parts.push(r.data.subarray(y * r.bpr, (y + n) * r.bpr));
+      raster.push(Uint8Array.from([0x1d, 0x76, 0x30, 0x00, r.bpr & 0xff, r.bpr >> 8, n & 0xff, n >> 8]));
+      raster.push(r.data.subarray(y * r.bpr, (y + n) * r.bpr));
     }
-    parts.push(Uint8Array.from([0x1f, 0xf0, 0x05, 0x00, 0x1f, 0xf0, 0x03, 0x00])); // feed to next label
-    const total = parts.reduce((a, b) => a + b.length, 0);
-    const job = new Uint8Array(total); let o = 0;
-    for (const p of parts) { job.set(p, o); o += p.length; }
-    return job;
+    const total = raster.reduce((x, p) => x + p.length, 0);
+    const rb = new Uint8Array(total); let o = 0;
+    for (const p of raster) { rb.set(p, o); o += p.length; }
+    steps.push({ b: rb, wait: 300 });
+    steps.push({ b: Uint8Array.from([0x1f, 0xf0, 0x05, 0x00, 0x1f, 0xf0, 0x03, 0x00]), wait: 500 }); // feed to next label
+    return steps;
   }
   async function printPhomemo(p, initials, dateISO, copies) {
     if (printing) return;
@@ -491,8 +542,9 @@
       diag.sent = 0; diag.lastError = ""; diag.at = new Date().toLocaleTimeString("en-GB");
       const job = phJob(phRaster(drawLabel(p, initials, dateISO, NIIMBOT_PX_PER_MM, true)), Number(config.label.density) || 3);
       toast(`Printing ${copies > 1 ? copies + " × " : ""}${p.name}…`, 4000);
+      await phFreshLink();
       for (let i = 0; i < copies; i++) {
-        await phWrite(job);
+        for (const st of job) { await phWrite(st.b); await new Promise((r) => setTimeout(r, st.wait)); }
         if (i < copies - 1) await new Promise((r) => setTimeout(r, 1500));
       }
       toast("Printed");
@@ -782,9 +834,16 @@
   });
 
   const infoBtn = document.getElementById("printer-info-btn");
-  if (infoBtn) infoBtn.addEventListener("click", () => {
+  if (infoBtn) infoBtn.addEventListener("click", async () => {
     const el = document.getElementById("printer-info");
-    el.hidden = false;
+    el.hidden = false; el.textContent = "Asking the printer…";
+    try {
+      if (config.label.printer === "phomemo" && phIsConnected() && !printing) {
+        await phWrite(Uint8Array.from([0x1f, 0x11, 0x08])); await new Promise((r) => setTimeout(r, 300)); // battery
+        await phWrite(Uint8Array.from([0x1f, 0x11, 0x11])); await new Promise((r) => setTimeout(r, 300)); // paper
+        await phWrite(Uint8Array.from([0x1f, 0x11, 0x07])); await new Promise((r) => setTimeout(r, 500)); // firmware
+      }
+    } catch (e) { diag.lastError = "query: " + (e.message || e); }
     el.textContent = [
       "App: " + (NATIVE ? "Android app" : "browser"),
       "Printer: " + (diag.device || "not connected yet"),
@@ -793,6 +852,7 @@
       "MTU: " + (diag.mtu || "-"),
       "Last print: " + (diag.at || "-") + ", bytes sent " + diag.sent,
       "Last error: " + (diag.lastError || "none"),
+      "Printer replies:", ...(diag.replies.length ? diag.replies.map((x) => "  " + x) : ["  none"]),
       "Services:", ...diag.services.map((x) => "  " + x),
     ].join("\n");
   });
