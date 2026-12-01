@@ -321,7 +321,66 @@
   const PH_SERVICES = [0xff00, 0xff80, 0x18f0, 0xae30, 0xfee7,
     "e7810a71-73ae-499d-8c15-faa9aef0c3f2", "49535343-fe7d-4ae5-8fa9-9fafd205e455"];
   const ph = { device: null, char: null, timer: null };
-  function phIsConnected() { return !!(ph.char && ph.device && ph.device.gatt && ph.device.gatt.connected); }
+  // ---------- Android app (Capacitor): native Bluetooth instead of Web Bluetooth ----------
+  const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const BLE = NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins.BluetoothLe : null;
+  const nat = { ready: false, deviceId: null, svc: null, chr: null, wnr: false, mtu: 23, connected: false, listening: null, timer: null };
+  function uuid128(x) { return typeof x === "number" ? `0000${x.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : x; }
+  function toHex(bytes) { let h = ""; for (const b of bytes) h += (b < 16 ? "0" : "") + b.toString(16); return h; }
+  function natScheduleReconnect(ms) {
+    clearTimeout(nat.timer);
+    if (config.label.printer !== "phomemo" || !nat.deviceId) return;
+    nat.timer = setTimeout(() => natConnect().then(setPrinterStatus).catch(() => natScheduleReconnect(Math.min(60000, ms * 2))), ms);
+  }
+  async function natConnect(pick = false) {
+    if (!BLE) throw new Error("Bluetooth plugin missing from this app build.");
+    if (!nat.ready) { await BLE.initialize({}); nat.ready = true; }
+    if (nat.connected) return nat;
+    let id = pick ? null : (nat.deviceId || store.get("dl.phDeviceId"));
+    if (!id) {
+      const d = await BLE.requestDevice({ optionalServices: PH_SERVICES.map(uuid128) });
+      id = d.deviceId; store.set("dl.phName", d.name || "");
+    }
+    if (nat.listening !== id) {
+      await BLE.addListener(`disconnected|${id}`, () => { nat.connected = false; setPrinterStatus(); natScheduleReconnect(3000); });
+      nat.listening = id;
+    }
+    try { await BLE.connect({ deviceId: id, timeout: 10000 }); }
+    catch (e) { throw new Error("Printer not found. Is it switched on and nearby?"); }
+    const res = await BLE.getServices({ deviceId: id });
+    nat.svc = null; nat.chr = null;
+    for (const svc of res.services || []) {
+      for (const c of svc.characteristics || []) {
+        if (c.properties && (c.properties.writeWithoutResponse || c.properties.write)) { nat.svc = svc.uuid; nat.chr = c.uuid; nat.wnr = !!c.properties.writeWithoutResponse; break; }
+      }
+      if (nat.chr) break;
+    }
+    if (!nat.chr) { try { await BLE.disconnect({ deviceId: id }); } catch {} throw new Error("Connected, but couldn't find the printer's data channel. Is this a Phomemo M110/M120?"); }
+    try { nat.mtu = (await BLE.getMtu({ deviceId: id })).value || 23; } catch {}
+    nat.deviceId = id; store.set("dl.phDeviceId", id);
+    nat.connected = true;
+    setPrinterStatus();
+    return nat;
+  }
+  async function natWrite(bytes) {
+    const CHUNK = Math.max(20, Math.min(180, nat.mtu - 3));
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      const value = toHex(bytes.subarray(i, i + CHUNK));
+      const args = { deviceId: nat.deviceId, service: nat.svc, characteristic: nat.chr, value };
+      if (nat.wnr) { await BLE.writeWithoutResponse(args); await new Promise((r) => setTimeout(r, 10)); }
+      else await BLE.write(args);
+    }
+  }
+  async function natForget() {
+    clearTimeout(nat.timer);
+    if (nat.deviceId && nat.connected) { try { await BLE.disconnect({ deviceId: nat.deviceId }); } catch {} }
+    nat.deviceId = null; nat.connected = false;
+    try { localStorage.removeItem("dl.phDeviceId"); } catch {}
+    setPrinterStatus();
+  }
+
+
+  function phIsConnected() { if (NATIVE) return nat.connected; return !!(ph.char && ph.device && ph.device.gatt && ph.device.gatt.connected); }
   async function phFindChar(server) {
     const services = await server.getPrimaryServices();
     for (const svc of services) {
@@ -332,6 +391,7 @@
     return null;
   }
   async function phConnect() {
+    if (NATIVE) return natConnect();
     if (!navigator.bluetooth) throw new Error("This browser can't use Bluetooth. Use Chrome on Android, or Chrome/Edge on a PC.");
     if (phIsConnected()) return ph;
     if (!ph.device) {
@@ -359,6 +419,7 @@
     return ph;
   }
   async function phWrite(bytes) {
+    if (NATIVE) return natWrite(bytes);
     const CHUNK = 128;
     const c = ph.char;
     for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -684,6 +745,10 @@
 
   load().then(async () => {
     keepAwake();
+    // Android app: reconnect to the saved printer automatically.
+    if (NATIVE && config.label.printer === "phomemo" && store.get("dl.phDeviceId")) {
+      natConnect().catch(() => natScheduleReconnect(5000));
+    }
     // If the browser already allows the printer, connect without a tap.
     if (config.label.printer === "niimbot" && navigator.bluetooth && navigator.bluetooth.getDevices && window.niimbluelib) {
       try {
@@ -694,5 +759,14 @@
     }
   });
 
-  if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js"); } catch {} }
+  // Forget / change printer (Settings)
+  const forgetBtn = document.getElementById("forget-printer");
+  if (forgetBtn) forgetBtn.addEventListener("click", async () => {
+    if (NATIVE) await natForget();
+    ph.device = null; ph.char = null;
+    try { localStorage.removeItem("dl.phName"); localStorage.removeItem("dl.printerName"); } catch {}
+    toast("Printer forgotten. Tap Connect printer to pick one.");
+  });
+
+  if (!NATIVE && "serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js"); } catch {} }
 })();

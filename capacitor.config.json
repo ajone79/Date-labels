@@ -1,0 +1,8 @@
+{
+  "appId": "uk.co.datelabels.app",
+  "appName": "Date Labels",
+  "webDir": "public",
+  "android": {
+    "allowMixedContent": false
+  }
+}
