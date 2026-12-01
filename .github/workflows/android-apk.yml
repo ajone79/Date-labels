@@ -36,13 +36,17 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk date-labels.apk
+      - name: Rename APKs
+        run: |
+          cp android/app/build/outputs/apk/mine/debug/app-mine-debug.apk date-labels.apk
+          cp android/app/build/outputs/apk/blank/debug/app-blank-debug.apk date-labels-blank.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: date-labels-apk
-          path: date-labels.apk
+          path: |
+            date-labels.apk
+            date-labels-blank.apk
           retention-days: 30
 
       # Publish each build as a GitHub Release so Obtainium can install/update it.
@@ -50,7 +54,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" date-labels.apk \
+          gh release create "v1.0.${{ github.run_number }}" date-labels.apk date-labels-blank.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "Date Labels 1.0.${{ github.run_number }}" \

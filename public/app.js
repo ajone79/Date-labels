@@ -95,7 +95,32 @@
       config = normalise(cached ? JSON.parse(cached) : null);
       if (mode === "server") setNote("Offline: showing the last products this device saw. Labels still print.");
     }
+    if (mode === "local") await applyPreset(!cached);
     renderGrid();
+  }
+
+  // Preloaded products (only in builds that ship a preset.json). Adds products that aren't
+  // already on the device (matched by name), once per preset version. Never overwrites edits.
+  async function applyPreset(fresh) {
+    let preset;
+    try {
+      const res = await fetch("preset.json", { cache: "no-store" });
+      if (!res.ok || !(res.headers.get("content-type") || "").includes("json")) return;
+      preset = await res.json();
+    } catch { return; }
+    const v = Number(preset.version) || 1;
+    if (Number(store.get("dl.presetV")) >= v) return;
+    const have = new Set(config.products.map((p) => p.name.trim().toLowerCase()));
+    for (const p of preset.products || []) {
+      if (have.has(p.name.trim().toLowerCase())) continue;
+      config.products.push({ id: uid(), name: p.name, days: Number(p.days) || 0, image: p.image || "", color: p.color || "#64748b" });
+      have.add(p.name.trim().toLowerCase());
+    }
+    if (Array.isArray(preset.shelfOptions)) config.shelfOptions = [...new Set([...config.shelfOptions, ...preset.shelfOptions].map(Number))];
+    if (fresh && Array.isArray(preset.staff)) config.staff = preset.staff;
+    if (fresh && preset.label) config.label = Object.assign(config.label, preset.label);
+    store.set(LS_CONFIG, JSON.stringify(config));
+    store.set("dl.presetV", String(v));
   }
 
   async function saveConfig(next, pin) {
@@ -121,7 +146,7 @@
 
   // ---------- home grid ----------
   function tilePic(p) {
-    if (p.image) return `<div class="pic" style="background-image:url('${p.image}')"></div>`;
+    if (p.image) return `<div class="pic img" style="background-image:url('${p.image}')"></div>`;
     const letter = esc((p.name || "?").trim().charAt(0).toUpperCase());
     return `<div class="pic" style="background:${esc(p.color || "#64748b")}">${letter}</div>`;
   }
@@ -716,7 +741,7 @@
   function setEdImage(src, color, name) {
     edImage = src || "";
     const el = $("#ed-img");
-    el.style.background = edImage ? `center/cover url('${edImage}')` : (color || "#64748b");
+    el.style.background = edImage ? `#fff center/contain no-repeat url('${edImage}')` : (color || "#64748b");
     el.textContent = edImage ? "" : (name || "?").charAt(0).toUpperCase();
   }
   function openEditor(p) {

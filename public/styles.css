@@ -135,3 +135,7 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 #settings { padding-bottom: calc(100px + var(--sab)); }
 .toast { bottom: calc(24px + var(--sab)); }
 @media print { body { padding: 0 !important; } body::before { display: none; } }
+
+/* Show the whole product photo (no cropping) on a white card */
+.tile .pic.img { background-color: #fff; background-size: contain; background-repeat: no-repeat; background-origin: content-box; padding: 6px; }
+.pitem .thumb[style*=url] { background-color: #fff; background-size: contain; background-repeat: no-repeat; }

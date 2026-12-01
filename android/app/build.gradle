@@ -16,6 +16,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Two versions from the same code: "mine" (preloaded products, original app id so it
+    // updates the existing install) and "blank" (empty, installs alongside it).
+    flavorDimensions += "edition"
+    productFlavors {
+        mine {
+            dimension "edition"
+            resValue "string", "app_name", "Date Labels"
+            resValue "string", "title_activity_main", "Date Labels"
+        }
+        blank {
+            dimension "edition"
+            applicationIdSuffix ".blank"
+            resValue "string", "app_name", "Date Labels Blank"
+            resValue "string", "title_activity_main", "Date Labels Blank"
+        }
+    }
     // Fixed debug key so each new APK installs as an update over the old one.
     signingConfigs {
         debug {
