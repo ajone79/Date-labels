@@ -216,6 +216,63 @@
     if (e.target.id === "who-other" && e.key === "Enter") e.target.blur();
   });
 
+  // ---------- long-press a tile: choose how many labels ----------
+  let lpTimer = null, lpStart = null, lpFired = false;
+  $("#grid").addEventListener("pointerdown", (e) => {
+    const t = e.target.closest(".tile"); if (!t) return;
+    lpFired = false; lpStart = [e.clientX, e.clientY];
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => { lpFired = true; openCopies(t.dataset.id); }, 550);
+  });
+  const lpCancel = () => clearTimeout(lpTimer);
+  $("#grid").addEventListener("pointerup", lpCancel);
+  $("#grid").addEventListener("pointercancel", lpCancel);
+  $("#grid").addEventListener("pointerleave", lpCancel);
+  $("#grid").addEventListener("pointermove", (e) => {
+    if (lpStart && Math.hypot(e.clientX - lpStart[0], e.clientY - lpStart[1]) > 12) lpCancel();
+  });
+  $("#grid").addEventListener("contextmenu", (e) => { if (e.target.closest(".tile")) e.preventDefault(); });
+  // Swallow the click that follows a long press
+  $("#grid").addEventListener("click", (e) => { if (lpFired) { lpFired = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+
+  let copiesFor = null;
+  function openCopies(id) {
+    const p = config.products.find((x) => x.id === id); if (!p) return;
+    copiesFor = p;
+    const who = getWho();
+    $("#cd-name").textContent = p.name;
+    $("#cd-who").textContent = who ? `How many labels? Printing as ${who}.` : "Tap your name at the top first.";
+    $("#copies-form").querySelectorAll(".copies-grid button").forEach((b) => (b.disabled = !who));
+    $("#copies-dialog").showModal();
+  }
+  $("#copies-dialog").addEventListener("close", () => {
+    const n = Number($("#copies-dialog").returnValue);
+    const who = getWho();
+    if (copiesFor && n > 0 && who) printLabels(copiesFor, who, todayISO(), n);
+    copiesFor = null;
+  });
+
+  // ---------- free-text label ----------
+  function freeItem() {
+    const text = $("#fr-text").value;
+    return { free: true, text, withDate: $("#fr-date").checked, name: (text.split("\n")[0] || "label").slice(0, 30), days: 0 };
+  }
+  function freePreview() {
+    const c = drawLabel(freeItem(), getWho(), todayISO(), 8, true);
+    c.className = "label-canvas";
+    $("#fr-preview").replaceChildren(c);
+  }
+  $("#open-free").addEventListener("click", () => { $("#fr-copies").value = "1"; freePreview(); $("#free-dialog").showModal(); $("#fr-text").focus(); });
+  $("#fr-text").addEventListener("input", freePreview);
+  $("#fr-date").addEventListener("change", freePreview);
+  $("#fr-clear").addEventListener("click", () => { $("#fr-text").value = ""; freePreview(); $("#fr-text").focus(); });
+  $("#free-dialog").addEventListener("close", () => {
+    if ($("#free-dialog").returnValue !== "print") return;
+    const item = freeItem();
+    if (!item.text.trim()) { toast("Type some text first"); return; }
+    printLabels(item, getWho(), todayISO(), Number($("#fr-copies").value) || 1);
+  });
+
   // ---------- label (drawn on a canvas, same image for both print methods) ----------
   const NIIMBOT_PX_PER_MM = 8;      // 203 dpi
   const NIIMBOT_HEAD_PX = 384;      // B1 print head width (48 mm)
@@ -241,6 +298,7 @@
 
   // Draws the label. pxPerMm 8 = printer resolution.
   function drawLabel(p, initials, dateISO, pxPerMm = NIIMBOT_PX_PER_MM, forPrinter = false) {
+    if (p.free) return drawFreeLabel(p, initials, dateISO, pxPerMm, forPrinter);
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
     const H = Math.round(L.heightMm * pxPerMm);
@@ -298,6 +356,46 @@
     ctx.textAlign = "center";
     ctx.fillText(`USE BY ${expTxt}`, W / 2, yBigBase - Math.round(rowBig * 0.05));
     ctx.textAlign = "left"; ctx.fillStyle = "#000";
+    return c;
+  }
+
+  // Free-text label: big text, shrunk to fit; optional small "date  By XX" line at the bottom.
+  function drawFreeLabel(p, initials, dateISO, pxPerMm, forPrinter) {
+    const L = config.label;
+    let W = Math.round(L.widthMm * pxPerMm);
+    const H = Math.round(L.heightMm * pxPerMm);
+    if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#000";
+    const pad = Math.round(1.5 * pxPerMm), innerW = W - pad * 2;
+    let bottom = H - pad;
+    if (p.withDate) {
+      const row = Math.round(H * 0.15);
+      const left = fmt(parseISO(dateISO), L.showDay), right = initials ? `By ${initials}` : "";
+      ctx.font = `bold ${row}px Arial, Helvetica, sans-serif`;
+      const rightW = right ? ctx.measureText(right).width + pad : 0;
+      if (right) { ctx.textAlign = "right"; ctx.fillText(right, W - pad, H - pad); ctx.textAlign = "left"; }
+      fitFont(ctx, left, "bold", innerW - rightW, row, 8);
+      ctx.fillText(left, pad, H - pad);
+      bottom = H - pad - row - Math.round(row * 0.3);
+      ctx.fillRect(pad, bottom, innerW, Math.max(2, Math.round(0.3 * pxPerMm)));
+      bottom -= Math.round(row * 0.2);
+    }
+    const text = (p.text || "").trim() || " ";
+    const availH = bottom - pad;
+    let px = Math.round(H * 0.5), lines;
+    for (;;) {
+      ctx.font = `bold ${px}px Arial, Helvetica, sans-serif`;
+      lines = text.split(/\n/).flatMap((ln) => wrap(ctx, ln, innerW));
+      if ((lines.length * px * 1.08 <= availH && lines.every((l) => ctx.measureText(l).width <= innerW)) || px <= 10) break;
+      px -= 1;
+    }
+    const blockH = lines.length * px * 1.08;
+    let y = pad + Math.max(0, (availH - blockH) / 2) + px * 0.88;
+    ctx.textAlign = "center";
+    for (const l of lines) { if (y > bottom + px * 0.2) break; ctx.fillText(l, W / 2, y); y += px * 1.08; }
+    ctx.textAlign = "left";
     return c;
   }
 

@@ -17,6 +17,7 @@
     <h1>Date Labels</h1>
     <input id="search" type="search" placeholder="Search products" autocomplete="off">
     <button id="printer-btn" class="ghost" hidden>🖨 Connect printer</button>
+    <button id="open-free" class="ghost">✎ Free label</button>
     <button id="open-settings" class="ghost" aria-label="Settings">⚙︎ Settings</button>
     <div id="who" class="who" role="group" aria-label="Who is printing">
       <span class="who-label">Who:</span>
@@ -55,6 +56,38 @@
       <div class="actions">
         <button value="cancel" class="ghost" formnovalidate>Cancel</button>
         <button id="pd-print" value="print" class="primary">Print label</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Long-press: how many labels -->
+  <dialog id="copies-dialog">
+    <form method="dialog" id="copies-form">
+      <h2 id="cd-name">Product</h2>
+      <p class="muted" id="cd-who"></p>
+      <div class="copies-grid">
+        <button value="1">1</button><button value="2">2</button><button value="3">3</button><button value="4">4</button><button value="5">5</button>
+        <button value="6">6</button><button value="8">8</button><button value="10">10</button><button value="12">12</button><button value="20">20</button>
+      </div>
+      <div class="actions"><button value="cancel" class="ghost">Cancel</button></div>
+    </form>
+  </dialog>
+
+  <!-- Free-text label -->
+  <dialog id="free-dialog">
+    <form method="dialog" id="free-form">
+      <h2>Free label</h2>
+      <label>Text <textarea id="fr-text" rows="3" maxlength="120" placeholder="Type anything. New line = new line on the label."></textarea></label>
+      <label class="check"><input id="fr-date" type="checkbox" checked> Add today's date and name</label>
+      <label>Copies
+        <select id="fr-copies"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select>
+      </label>
+      <div class="preview-wrap"><div id="fr-preview"></div></div>
+      <div class="actions">
+        <button type="button" id="fr-clear" class="ghost">Clear</button>
+        <span class="spacer"></span>
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button value="print" class="primary">Print</button>
       </div>
     </form>
   </dialog>

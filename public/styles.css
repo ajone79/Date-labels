@@ -151,3 +151,10 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .other-box { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 16px; border: 1px solid var(--accent); }
 .other-box input { width: 170px; min-height: 40px; border: none; background: var(--surface); color: var(--text); font-size: 18px; font-weight: 600; border-radius: 999px; padding: 6px 12px; }
 .other-box button { min-height: 40px; min-width: 40px; padding: 0; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 18px; }
+
+/* Long press menu + free label */
+.tile { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.copies-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 12px; }
+.copies-grid button { min-height: 72px; font-size: 28px; font-weight: 700; }
+textarea { font: inherit; color: inherit; width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 12px; font-size: 20px; resize: vertical; }
+#fr-preview .label-canvas { max-width: 100%; height: auto; width: 300px; image-rendering: pixelated; }
