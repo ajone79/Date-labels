@@ -592,7 +592,8 @@ Use null for anything you cannot read clearly. Do not guess.`;
     if (type !== "niimbot" && type !== "phomemo") { b.hidden = true; return; }
     b.hidden = false;
     const on = type === "niimbot" ? (nbClient && nbClient.isConnected()) : phIsConnected();
-    b.textContent = on ? "🖨 Connected" : "🖨 Connect printer";
+    const known = type === "phomemo" && (NATIVE ? !!(nat.deviceId || store.get("dl.phDeviceId")) : !!ph.device);
+    b.textContent = on ? "🖨 Connected" : (sharePrinter() && known ? "🖨 Ready (shared)" : "🖨 Connect printer");
     b.classList.toggle("on", !!on);
   }
   // Remember the BluetoothDevice the user picked, so we can reconnect without the picker
@@ -698,6 +699,24 @@ Use null for anything you cannot read clearly. Do not guess.`;
     return list.map((s) => s.uuid.slice(4, 8) + ": " + s.chars.map((c) => c.uuid.slice(4, 8) + (c.write ? " w" : "") + (c.wnr ? " wnr" : "") + (c.notify ? " n" : "")).join(", "));
   }
 
+  // "Share this printer" (per device): connect only while printing, then let go so other tablets can use it.
+  const sharePrinter = () => store.get("dl.sharePrinter") === "1";
+  async function phRelease() {
+    if (!sharePrinter()) return;
+    await new Promise((r) => setTimeout(r, 2500));   // let the printer finish receiving
+    if (NATIVE) {
+      if (!nat.connected) return;
+      nat.refreshing = true;
+      try { await BLE.disconnect({ deviceId: nat.deviceId }); } catch {}
+      nat.connected = false; nat.refreshing = false;
+    } else if (ph.device && ph.device.gatt.connected) {
+      ph.refreshing = true;
+      try { ph.device.gatt.disconnect(); } catch {}
+      ph.char = null; ph.refreshing = false;
+    }
+    setPrinterStatus();
+  }
+
   // ---------- Android app (Capacitor): native Bluetooth instead of Web Bluetooth ----------
   const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   const BLE = NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins.BluetoothLe : null;
@@ -706,7 +725,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   function toHex(bytes) { let h = ""; for (const b of bytes) h += (b < 16 ? "0" : "") + b.toString(16); return h; }
   function natScheduleReconnect(ms) {
     clearTimeout(nat.timer);
-    if (config.label.printer !== "phomemo" || !nat.deviceId) return;
+    if (config.label.printer !== "phomemo" || !nat.deviceId || sharePrinter()) return;
     nat.timer = setTimeout(() => natConnect().then(setPrinterStatus).catch(() => natScheduleReconnect(Math.min(60000, ms * 2))), ms);
   }
   async function natConnect(pick = false) {
@@ -719,7 +738,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
       id = d.deviceId; store.set("dl.phName", d.name || "");
     }
     if (nat.listening !== id) {
-      await BLE.addListener(`disconnected|${id}`, () => { nat.connected = false; setPrinterStatus(); if (!nat.refreshing) natScheduleReconnect(3000); });
+      await BLE.addListener(`disconnected|${id}`, () => { nat.connected = false; setPrinterStatus(); if (!nat.refreshing && !sharePrinter()) natScheduleReconnect(3000); });
       nat.listening = id;
     }
     try { await BLE.connect({ deviceId: id, timeout: 10000 }); }
@@ -829,7 +848,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
       dev.addEventListener("gattserverdisconnected", () => {
         ph.char = null; setPrinterStatus();
         clearTimeout(ph.timer);
-        if (ph.refreshing) return;
+        if (ph.refreshing || sharePrinter()) return;
         const retry = (ms) => { ph.timer = setTimeout(() => phConnect().then(setPrinterStatus).catch(() => retry(Math.min(60000, ms * 2))), ms); };
         if (config.label.printer === "phomemo") retry(3000);
       });
@@ -901,7 +920,13 @@ Use null for anything you cannot read clearly. Do not guess.`;
     if (printing) return;
     printing = true;
     try {
-      await phConnect();
+      try { await phConnect(); }
+      catch (e) {
+        if (!sharePrinter() || !(NATIVE ? nat.deviceId : ph.device)) throw e;
+        toast("Printer busy, trying again…", 3000);
+        await new Promise((r) => setTimeout(r, 2500));
+        try { await phConnect(); } catch { throw new Error("Printer busy or off. Another tablet may be printing; try again in a moment."); }
+      }
       diag.sent = 0; diag.lastError = ""; diag.at = new Date().toLocaleTimeString("en-GB");
       const job = phJob(phRaster(centerOnHead(drawLabel(p, initials, dateISO, NIIMBOT_PX_PER_MM, true))), Number(config.label.density) || 3);
       toast(`Printing ${copies > 1 ? copies + " × " : ""}${p.name}…`, 4000);
@@ -911,6 +936,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
         if (i < copies - 1) await new Promise((r) => setTimeout(r, 1500));
       }
       toast("Printed");
+      phRelease();
     } catch (err) {
       diag.lastError = String(err && err.message || err); toast(`Print failed: ${err.message || err}`, 5000);
       setPrinterStatus();
@@ -1022,6 +1048,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   function fillFields() {
     $("#staff-input").value = draft.staff.join(", ");
     $("#groq-key").value = store.get("dl.groqKey") || draft.groqKey || "";
+    $("#share-printer").checked = sharePrinter();
     $("#groq-model").value = store.get("dl.groqModel") || "";
     $("#label-w").value = draft.label.widthMm;
     $("#label-off").value = draft.label.offsetMm || 0;
@@ -1154,6 +1181,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
     });
   }
 
+  $("#share-printer").addEventListener("change", () => { store.set("dl.sharePrinter", $("#share-printer").checked ? "1" : "0"); if ($("#share-printer").checked) phRelease(); else setPrinterStatus(); });
   $("#groq-key").addEventListener("input", () => { const k = $("#groq-key").value.trim(); store.set("dl.groqKey", k); draft.groqKey = k; markDirty(); });
   $("#groq-model").addEventListener("input", () => store.set("dl.groqModel", $("#groq-model").value.trim()));
   $("#staff-input").addEventListener("input", () => {
@@ -1289,7 +1317,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   load().then(async () => {
     keepAwake();
     // Android app: reconnect to the saved printer automatically.
-    if (NATIVE && config.label.printer === "phomemo" && store.get("dl.phDeviceId")) {
+    if (NATIVE && config.label.printer === "phomemo" && store.get("dl.phDeviceId") && !sharePrinter()) {
       natConnect().catch(() => natScheduleReconnect(5000));
     }
     // If the browser already allows the printer, connect without a tap.
