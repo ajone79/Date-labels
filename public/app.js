@@ -10,6 +10,7 @@
   const DEFAULT_CONFIG = {
     products: [],
     staff: [],
+    shelfOptions: [7, 10, 21, 28, 56, 84, 168],
     label: { printer: "phomemo", widthMm: 50, heightMm: 30, offsetMm: 0, density: 3, showDay: true, quickPrint: false },
   };
 
@@ -36,6 +37,7 @@
     out.label = Object.assign(clone(DEFAULT_CONFIG.label), (c && c.label) || {});
     out.products = Array.isArray(out.products) ? out.products : [];
     out.staff = Array.isArray(out.staff) ? out.staff : [];
+    if (!Array.isArray(out.shelfOptions) || !out.shelfOptions.length) out.shelfOptions = clone(DEFAULT_CONFIG.shelfOptions);
     return out;
   }
   function esc(s) {
@@ -62,7 +64,8 @@
   function lifeText(days) {
     const n = Number(days);
     if (n <= 1) return "Use same day";
-    return n === 1 ? "1 day" : `${n} days`;
+    if (n >= 56 && n % 28 === 0) return `${n / 28} months`;
+    return `${n} days`;
   }
 
   // ---------- load / save ----------
@@ -717,11 +720,43 @@
     $("#ed-title").textContent = p._new ? "Add product" : "Edit product";
     $("#ed-name").value = p.name;
     $("#ed-days").value = p.days;
+    fillLife(Number(p.days));
     $("#ed-color").value = p.color || "#64748b";
     $("#ed-delete").hidden = !!p._new;
     setEdImage(p.image, p.color, p.name);
     $("#edit-dialog").showModal();
   }
+  // Shelf-life dropdown: options are day counts; months = 28 days each
+  function lifeLabel(n) { return n <= 1 ? "Use same day" : (n >= 56 && n % 28 === 0) ? `${n / 28} months (${n} days)` : `${n} days`; }
+  function sortedOpts() { return [...new Set(draft.shelfOptions.map(Number))].sort((a, b) => a - b); }
+  function fillLife(days) {
+    const opts = sortedOpts();
+    const list = opts.includes(days) ? opts : [...opts, days].sort((a, b) => a - b);
+    $("#ed-life").innerHTML = list.map((n) => `<option value="${n}">${esc(lifeLabel(n))}</option>`).join("") + `<option value="other">Other… (add / remove options)</option>`;
+    $("#ed-life").value = String(days);
+    $("#ed-other").hidden = true;
+    $("#ed-opts").innerHTML = opts.map((n) => `<button type="button" class="ghost" data-rm="${n}">${esc(lifeLabel(n))} ✕</button>`).join("");
+  }
+  $("#ed-life").addEventListener("change", () => {
+    const v = $("#ed-life").value;
+    if (v === "other") { $("#ed-other").hidden = false; $("#ed-life").value = String($("#ed-days").value); $("#ed-new-n").focus(); return; }
+    $("#ed-days").value = v;
+  });
+  $("#ed-add-opt").addEventListener("click", () => {
+    const n = parseInt($("#ed-new-n").value, 10);
+    if (!(n >= 0)) { toast("Type a number first"); return; }
+    const days = $("#ed-new-unit").value === "months" ? n * 28 : n;
+    if (!draft.shelfOptions.map(Number).includes(days)) draft.shelfOptions.push(days);
+    $("#ed-days").value = days; $("#ed-new-n").value = "";
+    fillLife(days); markDirty(); toast(`Added ${lifeLabel(days)}`);
+  });
+  $("#ed-opts").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-rm]"); if (!b) return;
+    const n = Number(b.dataset.rm);
+    if (draft.shelfOptions.length <= 1) { toast("Keep at least one option"); return; }
+    draft.shelfOptions = draft.shelfOptions.filter((x) => Number(x) !== n);
+    fillLife(Number($("#ed-days").value)); $("#ed-other").hidden = false; markDirty();
+  });
   $("#ed-color").addEventListener("input", () => setEdImage(edImage, $("#ed-color").value, $("#ed-name").value));
   $("#ed-clear-img").addEventListener("click", () => setEdImage("", $("#ed-color").value, $("#ed-name").value));
   $("#ed-file").addEventListener("change", async (e) => {

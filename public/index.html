@@ -138,8 +138,20 @@
     <form method="dialog" id="edit-form">
       <h2 id="ed-title">Product</h2>
       <label>Name <input id="ed-name" required maxlength="40"></label>
-      <label>Shelf life (days after opening/making) <input id="ed-days" type="number" min="0" max="3650" required></label>
-      <p class="muted">Today counts as day 1. 3 days opened Tuesday = use by Thursday. 0 or 1 = use today.</p>
+      <label>Shelf life after opening/making
+        <select id="ed-life"></select>
+      </label>
+      <input id="ed-days" type="number" min="0" max="3650" hidden>
+      <div id="ed-other" class="card" hidden>
+        <div class="row">
+          <label>Add option <input id="ed-new-n" type="number" min="0" max="120" inputmode="numeric" placeholder="e.g. 5"></label>
+          <label>&nbsp;<select id="ed-new-unit"><option value="days">days</option><option value="months">months (× 28 days)</option></select></label>
+          <button type="button" id="ed-add-opt" class="primary">Add</button>
+        </div>
+        <p class="muted">Tap ✕ to remove an option from the list.</p>
+        <div id="ed-opts" class="chips"></div>
+      </div>
+      <p class="muted">Today counts as day 1. 3 days opened Tuesday = use by Thursday. 1 month = 28 days.</p>
       <label>Picture</label>
       <div class="img-row">
         <div id="ed-img" class="thumb"></div>
