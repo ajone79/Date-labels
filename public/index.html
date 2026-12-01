@@ -189,8 +189,28 @@
       </div>
 
       <div class="card">
+        <h3>Share across devices</h3>
+        <div id="share-off">
+          <p class="muted">Use the same site code and PIN on every device to share products, staff, label settings and the Groq key. Changes need the PIN.</p>
+          <div class="row">
+            <label>Site code <input id="share-site" autocomplete="off" autocapitalize="none" placeholder="e.g. my-kitchen-7x2"></label>
+            <label>Manager PIN <input id="share-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="4+ digits"></label>
+          </div>
+          <div class="row">
+            <button type="button" id="share-create" class="primary">Create from this device</button>
+            <button type="button" id="share-join" class="ghost">Join existing</button>
+          </div>
+        </div>
+        <div id="share-on" hidden>
+          <p>Sharing as <b id="share-site-name"></b>. Saved changes go to every device using this code.</p>
+          <button type="button" id="share-leave" class="ghost">Stop sharing on this device</button>
+        </div>
+        <p id="share-msg" class="error" hidden></p>
+      </div>
+
+      <div class="card">
         <h3>Scan packaging (Groq AI)</h3>
-        <p class="muted">Needed for 📷 Scan. Get a free key at console.groq.com → API Keys. Saved on this device only, not in backups.</p>
+        <p class="muted">Needed for 📷 Scan. Get a free key at console.groq.com → API Keys. Saved with your settings (shared if this device is sharing).</p>
         <label>Groq API key <input id="groq-key" type="password" autocomplete="off" placeholder="gsk_…"></label>
         <label>Model <input id="groq-model" autocomplete="off" placeholder="qwen/qwen3.8-27b"></label>
       </div>

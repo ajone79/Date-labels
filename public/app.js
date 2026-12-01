@@ -70,9 +70,53 @@
     return `${n} days`;
   }
 
+  // ---------- shared list in Supabase (site code + manager PIN) ----------
+  const SB_URL = "__SB_URL__";
+  const SB_KEY = "__SB_KEY__";
+  const LS_SITE = "dl.site";
+  function sbOn() { return !!store.get(LS_SITE) && !SB_URL.startsWith("__"); }
+  async function sbRpc(fn, args) {
+    const url = `${SB_URL}/rest/v1/rpc/${fn}`;
+    const headers = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" };
+    let status, data;
+    const http = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins.CapacitorHttp;
+    if (http) {
+      const res = await http.request({ url, method: "POST", headers, data: args, connectTimeout: 15000, readTimeout: 30000 });
+      status = res.status; data = typeof res.data === "string" && res.data ? JSON.parse(res.data) : res.data;
+    } else {
+      const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(args), cache: "no-store" });
+      status = res.status; data = await res.json().catch(() => null);
+    }
+    if (status < 200 || status >= 300) {
+      const msg = (data && (data.message || data.error)) || `Sync error ${status}`;
+      throw new Error(/wrong pin/i.test(msg) ? "Wrong PIN" : msg);
+    }
+    return data;
+  }
+  const sb = {
+    get: (site) => sbRpc("dl_get_config", { p_site: site }),            // -> {config, updated_at} or null
+    save: (site, pin, cfg) => sbRpc("dl_save_config", { p_site: site, p_pin: pin, p_config: cfg }),
+    check: (site, pin) => sbRpc("dl_check_pin", { p_site: site, p_pin: pin }),
+  };
+
   // ---------- load / save ----------
   async function load() {
     const cached = store.get(LS_CONFIG);
+    if (sbOn()) {
+      try {
+        const r = await sb.get(store.get(LS_SITE));
+        mode = "server";
+        if (r && r.config) { config = normalise(r.config); store.set(LS_CONFIG, JSON.stringify(config)); }
+        else config = normalise(cached ? JSON.parse(cached) : null);
+        store.set(LS_MODE, "server"); setNote("");
+      } catch {
+        mode = "server";
+        config = normalise(cached ? JSON.parse(cached) : null);
+        setNote("Offline: showing the last products this device saw. Labels still print.");
+      }
+      renderGrid();
+      return;
+    }
     try {
       const res = await fetch(API, { cache: "no-store" });
       const isJson = (res.headers.get("content-type") || "").includes("application/json");
@@ -125,7 +169,10 @@
 
   async function saveConfig(next, pin) {
     next = normalise(next);
-    if (mode === "server") {
+    if (mode === "server" && sbOn()) {
+      const r = await sb.save(store.get(LS_SITE), pin || "", next);
+      next.updatedAt = r && r.updated_at;
+    } else if (mode === "server") {
       const res = await fetch(API, {
         method: "PUT",
         headers: { "content-type": "application/json", "x-admin-pin": pin || "" },
@@ -294,7 +341,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   ["#sc-name", "#sc-date", "#sc-batch"].forEach((id) => $(id).addEventListener("input", scanPreview));
   $("#sc-type").addEventListener("change", scanPreview);
   $("#open-scan").addEventListener("click", () => {
-    if (!store.get(LS_GROQ_KEY)) { toast("Add your Groq API key in Settings first", 4000); return; }
+    if (!store.get(LS_GROQ_KEY) && !config.groqKey) { toast("Add your Groq API key in Settings first", 4000); return; }
     $("#scan-file").click();
   });
   $("#sc-retake").addEventListener("click", () => $("#scan-file").click());
@@ -330,7 +377,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   });
 
   async function groqRead(dataUrl) {
-    const key = (store.get(LS_GROQ_KEY) || "").trim();
+    const key = (store.get(LS_GROQ_KEY) || config.groqKey || "").trim();
     const model = (store.get(LS_GROQ_MODEL) || "").trim() || GROQ_DEFAULT_MODEL;
     const body = {
       model, temperature: 0, max_completion_tokens: 1024,
@@ -935,7 +982,8 @@ Use null for anything you cannot read clearly. Do not guess.`;
   }
   $("#open-settings").addEventListener("click", () => {
     show("settings");
-    $("#mode-badge").textContent = mode === "server" ? "Shared across devices" : "This device only";
+    $("#mode-badge").textContent = mode === "server" ? (sbOn() ? `Shared: ${store.get(LS_SITE)}` : "Shared across devices") : "This device only";
+    renderShare();
     const needPin = mode === "server" && !sess.get(SS_PIN);
     $("#pin-gate").hidden = !needPin;
     $("#settings-body").hidden = needPin;
@@ -950,9 +998,13 @@ Use null for anything you cannot read clearly. Do not guess.`;
     const pin = $("#pin-input").value;
     $("#pin-error").hidden = true;
     try {
-      const res = await fetch(API + "?check=1", { method: "POST", headers: { "x-admin-pin": pin } });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Wrong PIN");
+      if (sbOn()) {
+        if (!(await sb.check(store.get(LS_SITE), pin))) throw new Error("Wrong PIN");
+      } else {
+        const res = await fetch(API + "?check=1", { method: "POST", headers: { "x-admin-pin": pin } });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || "Wrong PIN");
+      }
       sess.set(SS_PIN, pin);
       $("#pin-input").value = "";
       $("#pin-gate").hidden = true; $("#settings-body").hidden = false;
@@ -969,7 +1021,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   }
   function fillFields() {
     $("#staff-input").value = draft.staff.join(", ");
-    $("#groq-key").value = store.get("dl.groqKey") || "";
+    $("#groq-key").value = store.get("dl.groqKey") || draft.groqKey || "";
     $("#groq-model").value = store.get("dl.groqModel") || "";
     $("#label-w").value = draft.label.widthMm;
     $("#label-off").value = draft.label.offsetMm || 0;
@@ -1102,7 +1154,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
     });
   }
 
-  $("#groq-key").addEventListener("input", () => store.set("dl.groqKey", $("#groq-key").value.trim()));
+  $("#groq-key").addEventListener("input", () => { const k = $("#groq-key").value.trim(); store.set("dl.groqKey", k); draft.groqKey = k; markDirty(); });
   $("#groq-model").addEventListener("input", () => store.set("dl.groqModel", $("#groq-model").value.trim()));
   $("#staff-input").addEventListener("input", () => {
     draft.staff = $("#staff-input").value.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
@@ -1143,13 +1195,64 @@ Use null for anything you cannot read clearly. Do not guess.`;
     try {
       await saveConfig(draft, sess.get(SS_PIN));
       dirty = false;
-      $("#save-status").textContent = mode === "server" ? "Saved. All devices will see this." : "Saved on this device.";
+      $("#save-status").textContent = mode === "server" ? "Saved. Other devices update when reopened (or within 5 minutes)." : "Saved on this device.";
       toast("Saved");
     } catch (err) {
       $("#save-status").textContent = err.message;
       if (/PIN/i.test(err.message)) { sessionStorage.removeItem(SS_PIN); }
     } finally { $("#save").disabled = false; }
   });
+
+  // Share card: join / create a shared list, or leave it
+  function renderShare() {
+    const on = sbOn();
+    $("#share-off").hidden = on; $("#share-on").hidden = !on;
+    $("#share-site-name").textContent = store.get(LS_SITE) || "";
+    $("#share-msg").hidden = true;
+  }
+  function shareMsg(t) { $("#share-msg").textContent = t; $("#share-msg").hidden = false; }
+  function shareInputs() {
+    const site = $("#share-site").value.trim().toLowerCase().replace(/\s+/g, "-");
+    const pin = $("#share-pin").value.trim();
+    if (site.length < 4) { shareMsg("Site code needs at least 4 characters."); return null; }
+    if (pin.length < 4) { shareMsg("PIN needs at least 4 digits."); return null; }
+    return { site, pin };
+  }
+  $("#share-join").addEventListener("click", async () => {
+    const v = shareInputs(); if (!v) return;
+    try {
+      if (!(await sb.check(v.site, v.pin))) throw new Error("Site code or PIN not right.");
+      const r = await sb.get(v.site);
+      if (!r || !r.config) throw new Error("No shared list with that site code.");
+      store.set(LS_SITE, v.site); sess.set(SS_PIN, v.pin);
+      config = normalise(r.config); store.set(LS_CONFIG, JSON.stringify(config)); mode = "server";
+      draft = clone(config); dirty = false; fillFields(); renderProductList(); renderShare();
+      $("#mode-badge").textContent = `Shared: ${v.site}`;
+      toast("Joined. This device now uses the shared list.");
+    } catch (err) { shareMsg(err.message || String(err)); }
+  });
+  $("#share-create").addEventListener("click", async () => {
+    const v = shareInputs(); if (!v) return;
+    try {
+      const existing = await sb.get(v.site);
+      if (existing && existing.config) throw new Error("That site code is taken. Use Join, or pick another code.");
+      await sb.save(v.site, v.pin, normalise(draft));
+      store.set(LS_SITE, v.site); sess.set(SS_PIN, v.pin); mode = "server";
+      config = normalise(draft); store.set(LS_CONFIG, JSON.stringify(config)); dirty = false;
+      renderShare(); $("#mode-badge").textContent = `Shared: ${v.site}`;
+      toast("Shared list created. Join it on the other devices with the same code and PIN.", 5000);
+    } catch (err) { shareMsg(err.message || String(err)); }
+  });
+  $("#share-leave").addEventListener("click", () => {
+    if (!confirm("Stop sharing on this device? It keeps a copy of the current list.")) return;
+    store.set(LS_SITE, ""); sessionStorage.removeItem(SS_PIN); mode = "local"; store.set(LS_MODE, "local");
+    renderShare(); $("#mode-badge").textContent = "This device only";
+  });
+  // Pick up changes made on other devices when the app comes back to the front
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && sbOn() && !$("#home").hidden) load();
+  });
+  setInterval(() => { if (sbOn() && !$("#home").hidden && document.visibilityState === "visible") load(); }, 5 * 60 * 1000);
 
   $("#export").addEventListener("click", () => {
     const blob = new Blob([JSON.stringify(normalise(draft), null, 2)], { type: "application/json" });
