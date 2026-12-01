@@ -18,6 +18,10 @@
     <input id="search" type="search" placeholder="Search products" autocomplete="off">
     <button id="printer-btn" class="ghost" hidden>🖨 Connect printer</button>
     <button id="open-settings" class="ghost" aria-label="Settings">⚙︎ Settings</button>
+    <div id="who" class="who" role="group" aria-label="Who is printing">
+      <span class="who-label">Who:</span>
+      <div id="who-pills" class="who-pills"></div>
+    </div>
   </header>
 
   <main id="home">
@@ -80,9 +84,9 @@
       </div>
 
       <div class="card">
-        <h3>Staff initials</h3>
-        <p class="muted">Shown as quick buttons when printing. Separate with commas.</p>
-        <input id="staff-input" placeholder="e.g. AJ, SM, KT">
+        <h3>Staff names / initials</h3>
+        <p class="muted">Shown as name buttons along the top. Separate with commas.</p>
+        <input id="staff-input" placeholder="e.g. AK, Sam, KT">
       </div>
 
       <div class="card">

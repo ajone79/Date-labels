@@ -151,6 +151,7 @@
     return `<div class="pic" style="background:${esc(p.color || "#64748b")}">${letter}</div>`;
   }
   function renderGrid() {
+    renderWho();
     const q = $("#search").value.trim().toLowerCase();
     const list = config.products.filter((p) => !q || p.name.toLowerCase().includes(q));
     $("#grid").innerHTML = list.map((p) => `
@@ -170,12 +171,49 @@
   $("#grid").addEventListener("click", (e) => {
     const b = e.target.closest(".tile"); if (!b) return;
     const p = config.products.find((x) => x.id === b.dataset.id); if (!p) return;
+    const who = getWho();
+    if (who) { printLabels(p, who, todayISO(), 1); return; }   // one tap: name already picked
     const remembered = store.get(LS_INITIALS);
     if (config.label.quickPrint && remembered) {
       printLabels(p, remembered, todayISO(), 1);
       return;
     }
     openPrintDialog(p);
+  });
+
+  // ---------- "Who" bar: pick your name once, then every tile tap prints ----------
+  const LS_WHO = "dl.who", LS_WHO_OTHER = "dl.whoOther";
+  function getWho() {
+    const w = store.get(LS_WHO) || "";
+    if (w === "__other__") return (store.get(LS_WHO_OTHER) || "").trim();
+    return config.staff.includes(w) ? w : "";
+  }
+  function renderWho() {
+    const w = store.get(LS_WHO) || "";
+    const otherOn = w === "__other__";
+    const other = store.get(LS_WHO_OTHER) || "";
+    $("#who-pills").innerHTML = config.staff.map((n) =>
+      `<button type="button" class="pill${n === w ? " on" : ""}" data-who="${esc(n)}">${esc(n)}</button>`).join("") +
+      (otherOn
+        ? `<span class="pill on other-box"><input id="who-other" maxlength="20" placeholder="Type name" value="${esc(other)}" autocomplete="off"><button type="button" id="who-clear" aria-label="Clear name">✕</button></span>`
+        : `<button type="button" class="pill ghost-pill" data-who="__other__">Other…</button>`);
+    const sel = $("#who-pills .pill.on"); if (sel) sel.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  $("#who-pills").addEventListener("click", (e) => {
+    if (e.target.closest("#who-clear")) {
+      store.set(LS_WHO_OTHER, ""); store.set(LS_WHO, ""); renderWho(); return;
+    }
+    const b = e.target.closest("[data-who]"); if (!b) return;
+    const v = b.dataset.who;
+    store.set(LS_WHO, store.get(LS_WHO) === v ? "" : v);   // tap again to unselect
+    renderWho();
+    if (v === "__other__" && store.get(LS_WHO) === v) { const i = $("#who-other"); if (i) i.focus(); }
+  });
+  $("#who-pills").addEventListener("input", (e) => {
+    if (e.target.id === "who-other") store.set(LS_WHO_OTHER, e.target.value.trim());
+  });
+  $("#who-pills").addEventListener("keydown", (e) => {
+    if (e.target.id === "who-other" && e.key === "Enter") e.target.blur();
   });
 
   // ---------- label (drawn on a canvas, same image for both print methods) ----------
@@ -828,7 +866,7 @@
   }
 
   $("#staff-input").addEventListener("input", () => {
-    draft.staff = $("#staff-input").value.split(/[,\s]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
+    draft.staff = $("#staff-input").value.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
     draft.staff = [...new Set(draft.staff)];
     markDirty();
   });

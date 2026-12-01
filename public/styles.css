@@ -139,3 +139,15 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 /* Show the whole product photo (no cropping) on a white card */
 .tile .pic.img { background-color: #fff; background-size: contain; background-repeat: no-repeat; background-origin: content-box; padding: 6px; }
 .pitem .thumb[style*=url] { background-color: #fff; background-size: contain; background-repeat: no-repeat; }
+
+/* Who bar */
+.bar { flex-wrap: wrap; }
+.who { flex-basis: 100%; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.who-label { font-weight: 600; color: var(--muted); flex-shrink: 0; }
+.who-pills { display: flex; gap: 10px; overflow-x: auto; flex: 1; min-width: 0; padding: 2px 2px 6px; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.pill { flex-shrink: 0; border-radius: 999px; min-height: 52px; padding: 8px 22px; font-size: 20px; font-weight: 700; white-space: nowrap; }
+.pill.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.ghost-pill { font-weight: 500; color: var(--muted); border-style: dashed; }
+.other-box { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 16px; border: 1px solid var(--accent); }
+.other-box input { width: 170px; min-height: 40px; border: none; background: var(--surface); color: var(--text); font-size: 18px; font-weight: 600; border-radius: 999px; padding: 6px 12px; }
+.other-box button { min-height: 40px; min-width: 40px; padding: 0; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 18px; }
