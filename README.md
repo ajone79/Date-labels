@@ -102,7 +102,7 @@ Settings → "Quick print" skips step 2 using the last initials (only if one per
 
 ## Settings
 
-- Products: name, shelf-life days (0 = same day), picture (camera or upload, auto-shrunk), tile colour, order.
+- Products: name, shelf-life days (today counts as day 1; 0 or 1 = use today), picture (camera or upload, auto-shrunk), tile colour, order.
 - Staff initials: quick buttons on the print screen.
 - Printer: Niimbot Bluetooth, or a normal printer via the browser print screen.
 - Darkness: 1–5 (Bluetooth printers).

@@ -61,7 +61,7 @@
   }
   function lifeText(days) {
     const n = Number(days);
-    if (n === 0) return "Use same day";
+    if (n <= 1) return "Use same day";
     return n === 1 ? "1 day" : `${n} days`;
   }
 
@@ -185,7 +185,7 @@
     const pad = Math.round(1.5 * pxPerMm);
     const innerW = W - pad * 2;
     const opened = parseISO(dateISO);
-    const exp = addDays(opened, p.days);
+    const exp = addDays(opened, Math.max(0, Number(p.days) - 1)); // today counts as day 1
     const openedTxt = fmt(opened, L.showDay);
     const expTxt = fmt(exp, L.showDay);
 
