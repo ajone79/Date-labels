@@ -10,7 +10,7 @@
   const DEFAULT_CONFIG = {
     products: [],
     staff: [],
-    label: { printer: "phomemo", widthMm: 50, heightMm: 30, density: 3, showDay: true, quickPrint: false },
+    label: { printer: "phomemo", widthMm: 50, heightMm: 30, offsetMm: 0, density: 3, showDay: true, quickPrint: false },
   };
 
   const $ = (s) => document.querySelector(s);
@@ -316,6 +316,17 @@
       setPrinterStatus();
     } finally { printing = false; }
   }
+  // The M110 head is 48 mm (384 px) and the label sits centred under it: place the label image in the middle.
+  function centerOnHead(label) {
+    const off = Math.round((Number(config.label.offsetMm) || 0) * NIIMBOT_PX_PER_MM);
+    const head = document.createElement("canvas");
+    head.width = NIIMBOT_HEAD_PX; head.height = label.height;
+    const ctx = head.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, head.width, head.height);
+    ctx.drawImage(label, Math.round((NIIMBOT_HEAD_PX - label.width) / 2) + off, 0);
+    return head;
+  }
+
   // ---------- Phomemo M110 / M120 / M200-style Bluetooth printers (ESC/POS raster) ----------
   // Protocol from the open-source phomemo-tools project: header, GS v 0 raster blocks, footer.
   const PH_SERVICES = [0xff00, 0xff80, 0x18f0, 0xae30, 0xfee7,
@@ -540,7 +551,7 @@
     try {
       await phConnect();
       diag.sent = 0; diag.lastError = ""; diag.at = new Date().toLocaleTimeString("en-GB");
-      const job = phJob(phRaster(drawLabel(p, initials, dateISO, NIIMBOT_PX_PER_MM, true)), Number(config.label.density) || 3);
+      const job = phJob(phRaster(centerOnHead(drawLabel(p, initials, dateISO, NIIMBOT_PX_PER_MM, true))), Number(config.label.density) || 3);
       toast(`Printing ${copies > 1 ? copies + " × " : ""}${p.name}…`, 4000);
       await phFreshLink();
       for (let i = 0; i < copies; i++) {
@@ -654,6 +665,8 @@
   function fillFields() {
     $("#staff-input").value = draft.staff.join(", ");
     $("#label-w").value = draft.label.widthMm;
+    $("#label-off").value = draft.label.offsetMm || 0;
+    $("#label-preset").value = PRESETS.includes(`${draft.label.widthMm}x${draft.label.heightMm}`) ? `${draft.label.widthMm}x${draft.label.heightMm}` : "custom";
     $("#label-h").value = draft.label.heightMm;
     $("#printer-type").value = draft.label.printer;
     $("#density").value = draft.label.density;
@@ -754,6 +767,18 @@
     draft.staff = $("#staff-input").value.split(/[,\s]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
     draft.staff = [...new Set(draft.staff)];
     markDirty();
+  });
+  const PRESETS = ["40x30", "50x30", "50x25", "40x20", "50x40", "50x50", "30x20"];
+  $("#label-preset").addEventListener("input", () => {
+    const v = $("#label-preset").value; if (v === "custom") return;
+    const [w, h] = v.split("x").map(Number);
+    draft.label.widthMm = w; draft.label.heightMm = h;
+    $("#label-w").value = w; $("#label-h").value = h; markDirty();
+  });
+  $("#label-off").addEventListener("input", () => { draft.label.offsetMm = Math.max(-10, Math.min(10, Number($("#label-off").value) || 0)); markDirty(); });
+  for (const sel of ["#label-w", "#label-h"]) $(sel).addEventListener("input", () => {
+    const k = `${$("#label-w").value}x${$("#label-h").value}`;
+    $("#label-preset").value = PRESETS.includes(k) ? k : "custom";
   });
   for (const [sel, key, num] of [["#label-w", "widthMm", 1], ["#label-h", "heightMm", 1], ["#density", "density", 2], ["#printer-type", "printer", 3], ["#show-day", "showDay"], ["#quick-print", "quickPrint"]]) {
     $(sel).addEventListener("input", () => {
