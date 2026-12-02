@@ -67,6 +67,12 @@
     <form method="dialog" id="copies-form">
       <h2 id="cd-name">Product</h2>
       <p class="muted" id="cd-who"></p>
+      <label>Pack date is sooner? (optional)</label>
+      <div class="row pack-row">
+        <input type="date" id="cd-pack">
+        <button type="button" id="cd-pack-clear" class="ghost">Clear</button>
+      </div>
+      <p class="muted" id="cd-pack-hint"></p>
       <div class="copies-grid">
         <button value="1">1</button><button value="2">2</button><button value="3">3</button><button value="4">4</button><button value="5">5</button>
         <button value="6">6</button><button value="8">8</button><button value="10">10</button><button value="12">12</button><button value="20">20</button>
@@ -250,6 +256,9 @@
         <div id="ed-opts" class="chips"></div>
       </div>
       <p class="muted">Today counts as day 1. 3 days opened Tuesday = use by Thursday. 1 month = 28 days.</p>
+      <label>Label says
+        <select id="ed-word"><option value="opened">Opened (date opened)</option><option value="defrosted">Defrosted (date defrosted)</option></select>
+      </label>
       <label>Picture</label>
       <div class="img-row">
         <div id="ed-img" class="thumb"></div>

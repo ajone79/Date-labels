@@ -157,7 +157,7 @@
     const have = new Set(config.products.map((p) => p.name.trim().toLowerCase()));
     for (const p of preset.products || []) {
       if (have.has(p.name.trim().toLowerCase())) continue;
-      config.products.push({ id: uid(), name: p.name, days: Number(p.days) || 0, image: p.image || "", color: p.color || "#64748b" });
+      config.products.push({ id: uid(), name: p.name, days: Number(p.days) || 0, image: p.image || "", color: p.color || "#64748b", dateWord: p.dateWord || "opened" });
       have.add(p.name.trim().toLowerCase());
     }
     if (Array.isArray(preset.shelfOptions)) config.shelfOptions = [...new Set([...config.shelfOptions, ...preset.shelfOptions].map(Number))];
@@ -290,12 +290,25 @@
     $("#cd-name").textContent = p.name;
     $("#cd-who").textContent = who ? `How many labels? Printing as ${who}.` : "Tap your name at the top first.";
     $("#copies-form").querySelectorAll(".copies-grid button").forEach((b) => (b.disabled = !who));
+    $("#cd-pack").value = ""; packHint();
     $("#copies-dialog").showModal();
   }
+  function packHint() {
+    const v = $("#cd-pack").value, h = $("#cd-pack-hint");
+    if (!v || !copiesFor) { h.textContent = "Only if the pack's own date is sooner than the usual shelf life."; return; }
+    const normal = addDays(parseISO(todayISO()), Math.max(0, Number(copiesFor.days) - 1));
+    const pd = parseISO(v);
+    h.textContent = pd < parseISO(todayISO()) ? "⚠ That date has already passed. Don't use this product."
+      : pd < normal ? `Use by will be ${fmt(pd, true)} (the pack date) instead of ${fmt(normal, true)}.`
+      : `The usual use by (${fmt(normal, true)}) is already sooner, so that will be used.`;
+  }
+  $("#cd-pack").addEventListener("input", packHint);
+  $("#cd-pack-clear").addEventListener("click", () => { $("#cd-pack").value = ""; packHint(); });
   $("#copies-dialog").addEventListener("close", () => {
     const n = Number($("#copies-dialog").returnValue);
     const who = getWho();
-    if (copiesFor && n > 0 && who) printLabels(copiesFor, who, todayISO(), n);
+    const packDate = $("#cd-pack").value;
+    if (copiesFor && n > 0 && who) printLabels(packDate ? Object.assign({}, copiesFor, { packDate }) : copiesFor, who, todayISO(), n);
     copiesFor = null;
   });
 
@@ -457,7 +470,8 @@ Use null for anything you cannot read clearly. Do not guess.`;
     const pad = Math.round(1.5 * pxPerMm);
     const innerW = W - pad * 2;
     const opened = parseISO(dateISO);
-    const exp = addDays(opened, Math.max(0, Number(p.days) - 1)); // today counts as day 1
+    let exp = addDays(opened, Math.max(0, Number(p.days) - 1)); // today counts as day 1
+    if (p.packDate) { const pd = parseISO(p.packDate); if (pd < exp) exp = pd; }   // pack's own date is sooner
     const openedTxt = fmt(opened, L.showDay);
     const expTxt = fmt(exp, L.showDay);
 
@@ -489,8 +503,9 @@ Use null for anything you cannot read clearly. Do not guess.`;
     const byTxt = `By ${initials}`;
     ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`;
     const byW = ctx.measureText(byTxt).width;
-    fitFont(ctx, `Opened ${openedTxt}`, "bold", innerW - byW - pad, rowSmall, 8);
-    ctx.fillText(`Opened ${openedTxt}`, pad, ySmallBase);
+    const word = p.dateWord === "defrosted" ? "Defrosted" : "Opened";
+    fitFont(ctx, `${word} ${openedTxt}`, "bold", innerW - byW - pad, rowSmall, 8);
+    ctx.fillText(`${word} ${openedTxt}`, pad, ySmallBase);
     ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`;
     ctx.textAlign = "right"; ctx.fillText(byTxt, W - pad, ySmallBase); ctx.textAlign = "left";
 
@@ -1105,6 +1120,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
     $("#ed-days").value = p.days;
     fillLife(Number(p.days));
     $("#ed-color").value = p.color || "#64748b";
+    $("#ed-word").value = p.dateWord === "defrosted" ? "defrosted" : "opened";
     $("#ed-delete").hidden = !!p._new;
     setEdImage(p.image, p.color, p.name);
     $("#edit-dialog").showModal();
@@ -1158,7 +1174,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
     if ($("#edit-dialog").returnValue !== "ok" || !editing) return;
     const name = $("#ed-name").value.trim();
     if (!name) return;
-    const updated = { id: editing.id, name, days: Math.max(0, parseInt($("#ed-days").value, 10) || 0), image: edImage, color: $("#ed-color").value };
+    const updated = { id: editing.id, name, days: Math.max(0, parseInt($("#ed-days").value, 10) || 0), image: edImage, color: $("#ed-color").value, dateWord: $("#ed-word").value };
     const i = draft.products.findIndex((p) => p.id === editing.id);
     if (i >= 0) draft.products[i] = updated; else draft.products.push(updated);
     editing = null; markDirty(); renderProductList();
