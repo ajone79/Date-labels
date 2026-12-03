@@ -1017,6 +1017,33 @@ Use null for anything you cannot read clearly. Do not guess.`;
   });
 
   // ---------- settings ----------
+  // Android back button: Capacitor goes "back" in page history before closing the app,
+  // so opening Settings or a pop-up adds a history step, and Back closes that instead.
+  let ignorePop = 0;
+  function navPush(kind) { try { history.pushState({ nav: kind }, ""); } catch {} }
+  function navPopSilently() { ignorePop++; history.back(); }
+  window.addEventListener("popstate", () => {
+    if (ignorePop > 0) { ignorePop--; return; }
+    const open = [...document.querySelectorAll("dialog[open]")].pop();
+    if (open) { open._fromPop = true; open.close("cancel"); return; }
+    if (!$("#settings").hidden) {
+      if (dirty && !confirm("You have unsaved changes. Leave without saving?")) { navPush("settings"); return; }
+      dirty = false; show("home"); renderGrid();
+    }
+  });
+  const origShowModal = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    origShowModal.call(this);
+    if (!this._navHooked) {
+      this._navHooked = true;
+      this.addEventListener("close", () => {
+        if (this._fromPop) { this._fromPop = false; return; }
+        if (history.state && history.state.nav === "dialog") navPopSilently();
+      });
+    }
+    navPush("dialog");
+  };
+
   function show(view) {
     $("#home").hidden = view !== "home";
     $(".bar").hidden = view !== "home";
@@ -1024,6 +1051,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
     window.scrollTo(0, 0);
   }
   $("#open-settings").addEventListener("click", () => {
+    navPush("settings");
     show("settings");
     $("#mode-badge").textContent = mode === "server" ? (sbOn() ? `Shared: ${store.get(LS_SITE)}` : "Shared across devices") : "This device only";
     renderShare();
@@ -1035,6 +1063,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   $("#close-settings").addEventListener("click", () => {
     if (dirty && !confirm("You have unsaved changes. Leave without saving?")) return;
     dirty = false; show("home"); renderGrid();
+    if (history.state && history.state.nav === "settings") navPopSilently();
   });
   $("#pin-form").addEventListener("submit", async (e) => {
     e.preventDefault();
