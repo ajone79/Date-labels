@@ -167,3 +167,25 @@ textarea { font: inherit; color: inherit; width: 100%; border: 1px solid var(--l
 #scan-dialog { width: min(640px, calc(100vw - 24px)); }
 .pack-row > input { flex: 3; }
 .pack-row > button { flex: 1; }
+
+/* Settings section shortcuts */
+.settings-head { position: sticky; top: var(--sat); z-index: 4; background: var(--bg); padding: 8px 0; margin-bottom: 0; }
+.snav { position: sticky; top: calc(var(--sat) + 60px); z-index: 4; display: flex; gap: 8px; overflow-x: auto; padding: 6px 0 10px; margin-bottom: 8px; background: var(--bg); }
+.snav a { flex-shrink: 0; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); text-decoration: none; background: var(--surface); font-weight: 600; font-size: 15px; }
+
+/* Drag to reorder */
+.pitem .drag { font-size: 24px; padding: 10px 14px; color: var(--muted); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pitem.dragging { position: relative; z-index: 3; box-shadow: 0 6px 18px rgba(0,0,0,.35); opacity: .95; border-color: var(--accent); }
+
+/* Tile sizes (per device) */
+body[data-tile="m"] .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+body[data-tile="m"] .tile .pic { aspect-ratio: 4/3; font-size: 32px; }
+body[data-tile="m"] .tile .meta { padding: 8px 10px; }
+body[data-tile="m"] .tile .name { font-size: 16px; }
+body[data-tile="m"] .tile .days { font-size: 12px; }
+body[data-tile="s"] .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+body[data-tile="s"] .tile .pic { aspect-ratio: 1/1; font-size: 26px; }
+body[data-tile="s"] .tile .pic.img { padding: 4px; }
+body[data-tile="s"] .tile .meta { padding: 6px 8px; }
+body[data-tile="s"] .tile .name { font-size: 14px; }
+body[data-tile="s"] .tile .days { font-size: 11px; }

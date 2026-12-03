@@ -197,7 +197,9 @@
     const letter = esc((p.name || "?").trim().charAt(0).toUpperCase());
     return `<div class="pic" style="background:${esc(p.color || "#64748b")}">${letter}</div>`;
   }
+  function applyTileSize() { document.body.dataset.tile = store.get("dl.tile") || "m"; }
   function renderGrid() {
+    applyTileSize();
     renderWho();
     const q = $("#search").value.trim().toLowerCase();
     const list = config.products.filter((p) => !q || p.name.toLowerCase().includes(q));
@@ -460,7 +462,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
     if (p.scan) return drawScanLabel(p, pxPerMm, forPrinter);
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
-    const H = Math.round(L.heightMm * pxPerMm);
+    const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
     if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const ctx = c.getContext("2d");
@@ -524,7 +526,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   function drawFreeLabel(p, initials, dateISO, pxPerMm, forPrinter) {
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
-    const H = Math.round(L.heightMm * pxPerMm);
+    const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
     if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const ctx = c.getContext("2d");
@@ -564,7 +566,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   function drawScanLabel(p, pxPerMm, forPrinter) {
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
-    const H = Math.round(L.heightMm * pxPerMm);
+    const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
     if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const ctx = c.getContext("2d");
@@ -1067,6 +1069,8 @@ Use null for anything you cannot read clearly. Do not guess.`;
     $("#groq-model").value = store.get("dl.groqModel") || "";
     $("#label-w").value = draft.label.widthMm;
     $("#label-off").value = draft.label.offsetMm || 0;
+    $("#label-len").value = draft.label.lenAdjMm || 0;
+    $("#tile-size").value = store.get("dl.tile") || "m";
     $("#label-preset").value = PRESETS.includes(`${draft.label.widthMm}x${draft.label.heightMm}`) ? `${draft.label.widthMm}x${draft.label.heightMm}` : "custom";
     $("#label-h").value = draft.label.heightMm;
     $("#printer-type").value = draft.label.printer;
@@ -1083,23 +1087,52 @@ Use null for anything you cannot read clearly. Do not guess.`;
       <div class="pitem" data-id="${esc(p.id)}">
         <div class="thumb" style="${p.image ? `background-image:url('${p.image}')` : `background:${esc(p.color || "#64748b")}`}">${p.image ? "" : esc((p.name || "?").charAt(0).toUpperCase())}</div>
         <div class="grow"><b>${esc(p.name)}</b><div class="muted">${esc(lifeText(p.days))}</div></div>
-        <div class="move">
-          <button type="button" data-move="-1" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
-          <button type="button" data-move="1" ${i === draft.products.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
-        </div>
+        <div class="drag" aria-label="Drag to reorder">☰</div>
       </div>`).join("") || `<p class="muted">No products yet.</p>`;
   }
   $("#product-list").addEventListener("click", (e) => {
     const row = e.target.closest(".pitem"); if (!row) return;
     const idx = draft.products.findIndex((p) => p.id === row.dataset.id);
-    const mv = e.target.closest("[data-move]");
-    if (mv) {
-      const j = idx + Number(mv.dataset.move);
-      [draft.products[idx], draft.products[j]] = [draft.products[j], draft.products[idx]];
-      markDirty(); renderProductList(); return;
-    }
+    if (e.target.closest(".drag")) return;
     openEditor(draft.products[idx]);
   });
+
+  // Drag ☰ to reorder (touch and mouse). Rows swap live; order is saved into the draft on release.
+  let drag = null;
+  $("#product-list").addEventListener("pointerdown", (e) => {
+    const h = e.target.closest(".drag"); if (!h) return;
+    const row = h.closest(".pitem");
+    e.preventDefault(); h.setPointerCapture(e.pointerId);
+    drag = { row, handle: h, startY: e.clientY, offset: 0 };
+    row.classList.add("dragging");
+  });
+  $("#product-list").addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const list = $("#product-list");
+    let dy = e.clientY - drag.startY;
+    drag.row.style.transform = `translateY(${dy - drag.offset}px)`;
+    const prev = drag.row.previousElementSibling, next = drag.row.nextElementSibling;
+    const r = drag.row.getBoundingClientRect(), mid = r.top + r.height / 2;
+    if (next && mid > next.getBoundingClientRect().top + next.offsetHeight / 2) {
+      const step = next.offsetHeight + 8; list.insertBefore(next, drag.row); drag.offset += step;
+    } else if (prev && mid < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
+      const step = prev.offsetHeight + 8; list.insertBefore(drag.row, prev); drag.offset -= step;
+    }
+    drag.row.style.transform = `translateY(${dy - drag.offset}px)`;
+    // auto-scroll near the screen edges
+    if (e.clientY < 90) window.scrollBy(0, -12); else if (e.clientY > innerHeight - 110) window.scrollBy(0, 12);
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag.row.classList.remove("dragging"); drag.row.style.transform = "";
+    const ids = [...$("#product-list").querySelectorAll(".pitem")].map((r) => r.dataset.id);
+    const before = draft.products.map((p) => p.id).join();
+    draft.products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    if (draft.products.map((p) => p.id).join() !== before) markDirty();
+    drag = null;
+  };
+  $("#product-list").addEventListener("pointerup", endDrag);
+  $("#product-list").addEventListener("pointercancel", endDrag);
 
   const COLORS = ["#0f766e", "#b45309", "#7c3aed", "#be123c", "#1d4ed8", "#15803d", "#a16207", "#475569"];
   $("#add-product").addEventListener("click", () => {
@@ -1212,6 +1245,15 @@ Use null for anything you cannot read clearly. Do not guess.`;
     draft.label.widthMm = w; draft.label.heightMm = h;
     $("#label-w").value = w; $("#label-h").value = h; markDirty();
   });
+  $("#tile-size").addEventListener("change", () => { store.set("dl.tile", $("#tile-size").value); applyTileSize(); });
+  // Section shortcuts: scroll below the sticky header
+  document.querySelector(".snav").addEventListener("click", (e) => {
+    const a = e.target.closest("a"); if (!a) return; e.preventDefault();
+    const el = document.querySelector(a.getAttribute("href"));
+    const y = el.getBoundingClientRect().top + window.scrollY - document.querySelector(".snav").offsetHeight - 70;
+    window.scrollTo({ top: y, behavior: "smooth" });
+  });
+  $("#label-len").addEventListener("input", () => { draft.label.lenAdjMm = Math.max(-6, Math.min(3, Number($("#label-len").value) || 0)); markDirty(); });
   $("#label-off").addEventListener("input", () => { draft.label.offsetMm = Math.max(-10, Math.min(10, Number($("#label-off").value) || 0)); markDirty(); });
   for (const sel of ["#label-w", "#label-h"]) $(sel).addEventListener("input", () => {
     const k = `${$("#label-w").value}x${$("#label-h").value}`;
