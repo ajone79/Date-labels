@@ -17,7 +17,14 @@
     <h1>Date Labels</h1>
     <input id="search" type="search" placeholder="Search products" autocomplete="off">
     <button id="printer-btn" class="ghost" hidden>🖨 Connect printer</button>
+    <button id="open-scan" class="ghost">📷 Scan</button>
+    <input id="scan-file" type="file" accept="image/*" capture="environment" hidden>
+    <button id="open-free" class="ghost">✎ Free label</button>
     <button id="open-settings" class="ghost" aria-label="Settings">⚙︎ Settings</button>
+    <div id="who" class="who" role="group" aria-label="Who is printing">
+      <span class="who-label">Who:</span>
+      <div id="who-pills" class="who-pills"></div>
+    </div>
   </header>
 
   <main id="home">
@@ -55,6 +62,75 @@
     </form>
   </dialog>
 
+  <!-- Long-press: how many labels -->
+  <dialog id="copies-dialog">
+    <form method="dialog" id="copies-form">
+      <h2 id="cd-name">Product</h2>
+      <p class="muted" id="cd-who"></p>
+      <label>Pack date is sooner? (optional)</label>
+      <div class="row pack-row">
+        <input type="date" id="cd-pack">
+        <button type="button" id="cd-pack-clear" class="ghost">Clear</button>
+      </div>
+      <p class="muted" id="cd-pack-hint"></p>
+      <div class="copies-grid">
+        <button value="1">1</button><button value="2">2</button><button value="3">3</button><button value="4">4</button><button value="5">5</button>
+        <button value="6">6</button><button value="8">8</button><button value="10">10</button><button value="12">12</button><button value="20">20</button>
+      </div>
+      <div class="actions"><button value="cancel" class="ghost">Cancel</button></div>
+    </form>
+  </dialog>
+
+  <!-- Free-text label -->
+  <dialog id="free-dialog">
+    <form method="dialog" id="free-form">
+      <h2>Free label</h2>
+      <label>Text <textarea id="fr-text" rows="3" maxlength="120" placeholder="Type anything. New line = new line on the label."></textarea></label>
+      <label class="check"><input id="fr-date" type="checkbox" checked> Add today's date and name</label>
+      <label>Copies
+        <select id="fr-copies"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select>
+      </label>
+      <div class="preview-wrap"><div id="fr-preview"></div></div>
+      <div class="actions">
+        <button type="button" id="fr-clear" class="ghost">Clear</button>
+        <span class="spacer"></span>
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button value="print" class="primary">Print</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Scan packaging -->
+  <dialog id="scan-dialog">
+    <form method="dialog" id="scan-form">
+      <h2>Scanned label</h2>
+      <p class="muted" id="sc-status"></p>
+      <div class="scan-top">
+        <img id="sc-photo" alt="">
+        <div class="grow">
+          <label>Product <input id="sc-name" maxlength="60"></label>
+          <div class="row">
+            <label>Date type
+              <select id="sc-type"><option value="use_by">Use by</option><option value="best_before">Best before</option></select>
+            </label>
+            <label>Date (DD/MM/YY) <input id="sc-date" maxlength="10" inputmode="numeric" placeholder="e.g. 12/05/27"></label>
+          </div>
+          <label>Batch / lot <input id="sc-batch" maxlength="30"></label>
+        </div>
+      </div>
+      <label>Copies
+        <select id="sc-copies"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option></select>
+      </label>
+      <div class="preview-wrap"><div id="sc-preview"></div></div>
+      <div class="actions">
+        <button type="button" id="sc-retake" class="ghost">📷 Retake</button>
+        <span class="spacer"></span>
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button value="print" class="primary" id="sc-print">Print</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Settings -->
   <section id="settings" hidden>
     <div class="settings-head">
@@ -73,19 +149,23 @@
     </div>
 
     <div id="settings-body" hidden>
-      <div class="card">
+      <nav class="snav" aria-label="Settings sections">
+        <a href="#sec-products">Products</a><a href="#sec-staff">Staff</a><a href="#sec-printer">Printer &amp; label</a><a href="#sec-display">Display</a><a href="#sec-share">Sharing</a><a href="#sec-scan">Scan</a><a href="#sec-backup">Backup</a>
+      </nav>
+      <div class="card" id="sec-products">
         <h3>Products</h3>
+        <p class="muted">Tap a product to edit it. Drag ☰ to reorder.</p>
         <div id="product-list" class="plist"></div>
         <button id="add-product" class="primary">+ Add product</button>
       </div>
 
-      <div class="card">
-        <h3>Staff initials</h3>
-        <p class="muted">Shown as quick buttons when printing. Separate with commas.</p>
-        <input id="staff-input" placeholder="e.g. AJ, SM, KT">
+      <div class="card" id="sec-staff">
+        <h3>Staff names / initials</h3>
+        <p class="muted">Shown as name buttons along the top. Separate with commas.</p>
+        <input id="staff-input" placeholder="e.g. AK, Sam, KT">
       </div>
 
-      <div class="card">
+      <div class="card" id="sec-printer">
         <h3>Printer &amp; label</h3>
         <label>Printer
           <select id="printer-type">
@@ -95,16 +175,66 @@
           </select>
         </label>
         <label id="density-wrap">Darkness (1–5) <input id="density" type="number" min="1" max="5"></label>
+        <label>Label size (width × length)
+          <select id="label-preset">
+            <option value="40x30">40 × 30 mm</option>
+            <option value="50x30">50 × 30 mm</option>
+            <option value="50x25">50 × 25 mm</option>
+            <option value="40x20">40 × 20 mm</option>
+            <option value="50x40">50 × 40 mm</option>
+            <option value="50x50">50 × 50 mm</option>
+            <option value="30x20">30 × 20 mm</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
         <div class="row">
           <label>Width (mm) <input id="label-w" type="number" min="20" max="102"></label>
           <label>Length (mm) <input id="label-h" type="number" min="15" max="200"></label>
+          <label>Shift (mm, − left / + right) <input id="label-off" type="number" min="-10" max="10" step="0.5"></label>
+          <label>Length adjust (mm) <input id="label-len" type="number" min="-6" max="3" step="0.5"></label>
         </div>
         <label class="check"><input id="show-day" type="checkbox"> Show day name (e.g. Mon)</label>
+        <label class="check"><input id="share-printer" type="checkbox"> Share this printer with other tablets (connects only while printing; each print takes a second or two longer). This device only.</label>
         <label class="check"><input id="quick-print" type="checkbox"> Quick print: skip the screen if initials are remembered on this device</label>
-        <button id="test-print" class="ghost">Print a test label</button>
+        <div class="row"><button id="test-print" class="ghost">Print a test label</button><button id="forget-printer" class="ghost" type="button">Change printer</button><button id="printer-info-btn" class="ghost" type="button">Printer info</button></div>
+        <pre id="printer-info" class="muted" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px"></pre>
       </div>
 
-      <div class="card">
+      <div class="card" id="sec-display">
+        <h3>Display (this device)</h3>
+        <label>Product tile size
+          <select id="tile-size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select>
+        </label>
+      </div>
+
+      <div class="card" id="sec-share">
+        <h3>Share across devices</h3>
+        <div id="share-off">
+          <p class="muted">Use the same site code and PIN on every device to share products, staff, label settings and the Groq key. Changes need the PIN.</p>
+          <div class="row">
+            <label>Site code <input id="share-site" autocomplete="off" autocapitalize="none" placeholder="e.g. my-kitchen-7x2"></label>
+            <label>Manager PIN <input id="share-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="4+ digits"></label>
+          </div>
+          <div class="row">
+            <button type="button" id="share-create" class="primary">Create from this device</button>
+            <button type="button" id="share-join" class="ghost">Join existing</button>
+          </div>
+        </div>
+        <div id="share-on" hidden>
+          <p>Sharing as <b id="share-site-name"></b>. Saved changes go to every device using this code.</p>
+          <button type="button" id="share-leave" class="ghost">Stop sharing on this device</button>
+        </div>
+        <p id="share-msg" class="error" hidden></p>
+      </div>
+
+      <div class="card" id="sec-scan">
+        <h3>Scan packaging (Groq AI)</h3>
+        <p class="muted">Needed for 📷 Scan. Get a free key at console.groq.com → API Keys. Saved with your settings (shared if this device is sharing).</p>
+        <label>Groq API key <input id="groq-key" type="password" autocomplete="off" placeholder="gsk_…"></label>
+        <label>Model <input id="groq-model" autocomplete="off" placeholder="qwen/qwen3.8-27b"></label>
+      </div>
+
+      <div class="card" id="sec-backup">
         <h3>Backup</h3>
         <div class="row">
           <button id="export" class="ghost">Download backup</button>
@@ -124,8 +254,23 @@
     <form method="dialog" id="edit-form">
       <h2 id="ed-title">Product</h2>
       <label>Name <input id="ed-name" required maxlength="40"></label>
-      <label>Shelf life (days after opening/making) <input id="ed-days" type="number" min="0" max="3650" required></label>
-      <p class="muted">0 = use by end of the same day.</p>
+      <label>Shelf life after opening/making
+        <select id="ed-life"></select>
+      </label>
+      <input id="ed-days" type="number" min="0" max="3650" hidden>
+      <div id="ed-other" class="card" hidden>
+        <div class="row">
+          <label>Add option <input id="ed-new-n" type="number" min="0" max="120" inputmode="numeric" placeholder="e.g. 5"></label>
+          <label>&nbsp;<select id="ed-new-unit"><option value="days">days</option><option value="months">months (× 28 days)</option></select></label>
+          <button type="button" id="ed-add-opt" class="primary">Add</button>
+        </div>
+        <p class="muted">Tap ✕ to remove an option from the list.</p>
+        <div id="ed-opts" class="chips"></div>
+      </div>
+      <p class="muted">Today counts as day 1. 3 days opened Tuesday = use by Thursday. 1 month = 28 days.</p>
+      <label>Label says
+        <select id="ed-word"><option value="opened">Opened (date opened)</option><option value="defrosted">Defrosted (date defrosted)</option></select>
+      </label>
       <label>Picture</label>
       <div class="img-row">
         <div id="ed-img" class="thumb"></div>

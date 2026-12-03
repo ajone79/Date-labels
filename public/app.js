@@ -10,7 +10,9 @@
   const DEFAULT_CONFIG = {
     products: [],
     staff: [],
-    label: { printer: "phomemo", widthMm: 50, heightMm: 30, density: 3, showDay: true, quickPrint: false },
+    shelfOptions: [7, 10, 15, 20, 21, 28, 56, 84, 168],
+    shelfOptionsV: 2,
+    label: { printer: "phomemo", widthMm: 50, heightMm: 30, offsetMm: 0, density: 3, showDay: true, quickPrint: false },
   };
 
   const $ = (s) => document.querySelector(s);
@@ -36,6 +38,8 @@
     out.label = Object.assign(clone(DEFAULT_CONFIG.label), (c && c.label) || {});
     out.products = Array.isArray(out.products) ? out.products : [];
     out.staff = Array.isArray(out.staff) ? out.staff : [];
+    if (!Array.isArray(out.shelfOptions) || !out.shelfOptions.length) out.shelfOptions = clone(DEFAULT_CONFIG.shelfOptions);
+    if (!(c && c.shelfOptionsV >= 2)) { out.shelfOptions = [...new Set([...out.shelfOptions, 15, 20])]; out.shelfOptionsV = 2; }
     return out;
   }
   function esc(s) {
@@ -61,13 +65,58 @@
   }
   function lifeText(days) {
     const n = Number(days);
-    if (n === 0) return "Use same day";
-    return n === 1 ? "1 day" : `${n} days`;
+    if (n <= 1) return "Use same day";
+    if (n >= 56 && n % 28 === 0) return `${n / 28} months`;
+    return `${n} days`;
   }
+
+  // ---------- shared list in Supabase (site code + manager PIN) ----------
+  const SB_URL = "https://eageecodtuyjjoxjswfn.supabase.co";   // Supabase project "date-labels" (org "Ajone work")
+  const SB_KEY = "sb_publishable_BGZDprytDm1ieYa4Y9XQxw_eK0dAQsL";   // public key, safe to ship
+  const LS_SITE = "dl.site";
+  function sbOn() { return !!store.get(LS_SITE); }
+  async function sbRpc(fn, args) {
+    const url = `${SB_URL}/rest/v1/rpc/${fn}`;
+    const headers = { apikey: SB_KEY, "Content-Type": "application/json" };
+    let status, data;
+    const http = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins.CapacitorHttp;
+    if (http) {
+      const res = await http.request({ url, method: "POST", headers, data: args, connectTimeout: 15000, readTimeout: 30000 });
+      status = res.status; data = typeof res.data === "string" && res.data ? JSON.parse(res.data) : res.data;
+    } else {
+      const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(args), cache: "no-store" });
+      status = res.status; data = await res.json().catch(() => null);
+    }
+    if (status < 200 || status >= 300) {
+      const msg = (data && (data.message || data.error)) || `Sync error ${status}`;
+      throw new Error(/wrong pin/i.test(msg) ? "Wrong PIN" : msg);
+    }
+    return data;
+  }
+  const sb = {
+    get: (site) => sbRpc("dl_get_config", { p_site: site }),            // -> {config, updated_at} or null
+    save: (site, pin, cfg) => sbRpc("dl_save_config", { p_site: site, p_pin: pin, p_config: cfg }),
+    check: (site, pin) => sbRpc("dl_check_pin", { p_site: site, p_pin: pin }),
+  };
 
   // ---------- load / save ----------
   async function load() {
     const cached = store.get(LS_CONFIG);
+    if (sbOn()) {
+      try {
+        const r = await sb.get(store.get(LS_SITE));
+        mode = "server";
+        if (r && r.config) { config = normalise(r.config); store.set(LS_CONFIG, JSON.stringify(config)); }
+        else config = normalise(cached ? JSON.parse(cached) : null);
+        store.set(LS_MODE, "server"); setNote("");
+      } catch {
+        mode = "server";
+        config = normalise(cached ? JSON.parse(cached) : null);
+        setNote("Offline: showing the last products this device saw. Labels still print.");
+      }
+      renderGrid();
+      return;
+    }
     try {
       const res = await fetch(API, { cache: "no-store" });
       const isJson = (res.headers.get("content-type") || "").includes("application/json");
@@ -90,12 +139,40 @@
       config = normalise(cached ? JSON.parse(cached) : null);
       if (mode === "server") setNote("Offline: showing the last products this device saw. Labels still print.");
     }
+    if (mode === "local") await applyPreset(!cached);
     renderGrid();
+  }
+
+  // Preloaded products (only in builds that ship a preset.json). Adds products that aren't
+  // already on the device (matched by name), once per preset version. Never overwrites edits.
+  async function applyPreset(fresh) {
+    let preset;
+    try {
+      const res = await fetch("preset.json", { cache: "no-store" });
+      if (!res.ok || !(res.headers.get("content-type") || "").includes("json")) return;
+      preset = await res.json();
+    } catch { return; }
+    const v = Number(preset.version) || 1;
+    if (Number(store.get("dl.presetV")) >= v) return;
+    const have = new Set(config.products.map((p) => p.name.trim().toLowerCase()));
+    for (const p of preset.products || []) {
+      if (have.has(p.name.trim().toLowerCase())) continue;
+      config.products.push({ id: uid(), name: p.name, days: Number(p.days) || 0, image: p.image || "", color: p.color || "#64748b", dateWord: p.dateWord || "opened" });
+      have.add(p.name.trim().toLowerCase());
+    }
+    if (Array.isArray(preset.shelfOptions)) config.shelfOptions = [...new Set([...config.shelfOptions, ...preset.shelfOptions].map(Number))];
+    if (fresh && Array.isArray(preset.staff)) config.staff = preset.staff;
+    if (fresh && preset.label) config.label = Object.assign(config.label, preset.label);
+    store.set(LS_CONFIG, JSON.stringify(config));
+    store.set("dl.presetV", String(v));
   }
 
   async function saveConfig(next, pin) {
     next = normalise(next);
-    if (mode === "server") {
+    if (mode === "server" && sbOn()) {
+      const r = await sb.save(store.get(LS_SITE), pin || "", next);
+      next.updatedAt = r && r.updated_at;
+    } else if (mode === "server") {
       const res = await fetch(API, {
         method: "PUT",
         headers: { "content-type": "application/json", "x-admin-pin": pin || "" },
@@ -116,11 +193,14 @@
 
   // ---------- home grid ----------
   function tilePic(p) {
-    if (p.image) return `<div class="pic" style="background-image:url('${p.image}')"></div>`;
+    if (p.image) return `<div class="pic img" style="background-image:url('${p.image}')"></div>`;
     const letter = esc((p.name || "?").trim().charAt(0).toUpperCase());
     return `<div class="pic" style="background:${esc(p.color || "#64748b")}">${letter}</div>`;
   }
+  function applyTileSize() { document.body.dataset.tile = store.get("dl.tile") || "m"; }
   function renderGrid() {
+    applyTileSize();
+    renderWho();
     const q = $("#search").value.trim().toLowerCase();
     const list = config.products.filter((p) => !q || p.name.toLowerCase().includes(q));
     $("#grid").innerHTML = list.map((p) => `
@@ -140,6 +220,8 @@
   $("#grid").addEventListener("click", (e) => {
     const b = e.target.closest(".tile"); if (!b) return;
     const p = config.products.find((x) => x.id === b.dataset.id); if (!p) return;
+    const who = getWho();
+    if (who) { printLabels(p, who, todayISO(), 1); return; }   // one tap: name already picked
     const remembered = store.get(LS_INITIALS);
     if (config.label.quickPrint && remembered) {
       printLabels(p, remembered, todayISO(), 1);
@@ -147,6 +229,209 @@
     }
     openPrintDialog(p);
   });
+
+  // ---------- "Who" bar: pick your name once, then every tile tap prints ----------
+  const LS_WHO = "dl.who", LS_WHO_OTHER = "dl.whoOther";
+  function getWho() {
+    const w = store.get(LS_WHO) || "";
+    if (w === "__other__") return (store.get(LS_WHO_OTHER) || "").trim();
+    return config.staff.includes(w) ? w : "";
+  }
+  function renderWho() {
+    const w = store.get(LS_WHO) || "";
+    const otherOn = w === "__other__";
+    const other = store.get(LS_WHO_OTHER) || "";
+    $("#who-pills").innerHTML = config.staff.map((n) =>
+      `<button type="button" class="pill${n === w ? " on" : ""}" data-who="${esc(n)}">${esc(n)}</button>`).join("") +
+      (otherOn
+        ? `<span class="pill on other-box"><input id="who-other" maxlength="20" placeholder="Type name" value="${esc(other)}" autocomplete="off"><button type="button" id="who-clear" aria-label="Clear name">✕</button></span>`
+        : `<button type="button" class="pill ghost-pill" data-who="__other__">Other…</button>`);
+    const sel = $("#who-pills .pill.on"); if (sel) sel.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  $("#who-pills").addEventListener("click", (e) => {
+    if (e.target.closest("#who-clear")) {
+      store.set(LS_WHO_OTHER, ""); store.set(LS_WHO, ""); renderWho(); return;
+    }
+    const b = e.target.closest("[data-who]"); if (!b) return;
+    const v = b.dataset.who;
+    store.set(LS_WHO, store.get(LS_WHO) === v ? "" : v);   // tap again to unselect
+    renderWho();
+    if (v === "__other__" && store.get(LS_WHO) === v) { const i = $("#who-other"); if (i) i.focus(); }
+  });
+  $("#who-pills").addEventListener("input", (e) => {
+    if (e.target.id === "who-other") store.set(LS_WHO_OTHER, e.target.value.trim());
+  });
+  $("#who-pills").addEventListener("keydown", (e) => {
+    if (e.target.id === "who-other" && e.key === "Enter") e.target.blur();
+  });
+
+  // ---------- long-press a tile: choose how many labels ----------
+  let lpTimer = null, lpStart = null, lpFired = false;
+  $("#grid").addEventListener("pointerdown", (e) => {
+    const t = e.target.closest(".tile"); if (!t) return;
+    lpFired = false; lpStart = [e.clientX, e.clientY];
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => { lpFired = true; openCopies(t.dataset.id); }, 550);
+  });
+  const lpCancel = () => clearTimeout(lpTimer);
+  $("#grid").addEventListener("pointerup", lpCancel);
+  $("#grid").addEventListener("pointercancel", lpCancel);
+  $("#grid").addEventListener("pointerleave", lpCancel);
+  $("#grid").addEventListener("pointermove", (e) => {
+    if (lpStart && Math.hypot(e.clientX - lpStart[0], e.clientY - lpStart[1]) > 12) lpCancel();
+  });
+  $("#grid").addEventListener("contextmenu", (e) => { if (e.target.closest(".tile")) e.preventDefault(); });
+  // Swallow the click that follows a long press
+  $("#grid").addEventListener("click", (e) => { if (lpFired) { lpFired = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+
+  let copiesFor = null;
+  function openCopies(id) {
+    const p = config.products.find((x) => x.id === id); if (!p) return;
+    copiesFor = p;
+    const who = getWho();
+    $("#cd-name").textContent = p.name;
+    $("#cd-who").textContent = who ? `How many labels? Printing as ${who}.` : "Tap your name at the top first.";
+    $("#copies-form").querySelectorAll(".copies-grid button").forEach((b) => (b.disabled = !who));
+    $("#cd-pack").value = ""; packHint();
+    $("#copies-dialog").showModal();
+  }
+  function packHint() {
+    const v = $("#cd-pack").value, h = $("#cd-pack-hint");
+    if (!v || !copiesFor) { h.textContent = "Only if the pack's own date is sooner than the usual shelf life."; return; }
+    const normal = addDays(parseISO(todayISO()), Math.max(0, Number(copiesFor.days) - 1));
+    const pd = parseISO(v);
+    h.textContent = pd < parseISO(todayISO()) ? "⚠ That date has already passed. Don't use this product."
+      : pd < normal ? `Use by will be ${fmt(pd, true)} (the pack date) instead of ${fmt(normal, true)}.`
+      : `The usual use by (${fmt(normal, true)}) is already sooner, so that will be used.`;
+  }
+  $("#cd-pack").addEventListener("input", packHint);
+  $("#cd-pack-clear").addEventListener("click", () => { $("#cd-pack").value = ""; packHint(); });
+  $("#copies-dialog").addEventListener("close", () => {
+    const n = Number($("#copies-dialog").returnValue);
+    const who = getWho();
+    const packDate = $("#cd-pack").value;
+    if (copiesFor && n > 0 && who) printLabels(packDate ? Object.assign({}, copiesFor, { packDate }) : copiesFor, who, todayISO(), n);
+    copiesFor = null;
+  });
+
+  // ---------- free-text label ----------
+  function freeItem() {
+    const text = $("#fr-text").value;
+    return { free: true, text, withDate: $("#fr-date").checked, name: (text.split("\n")[0] || "label").slice(0, 30), days: 0 };
+  }
+  function freePreview() {
+    const c = drawLabel(freeItem(), getWho(), todayISO(), 8, true);
+    c.className = "label-canvas";
+    $("#fr-preview").replaceChildren(c);
+  }
+  $("#open-free").addEventListener("click", () => { $("#fr-copies").value = "1"; freePreview(); $("#free-dialog").showModal(); $("#fr-text").focus(); });
+  $("#fr-text").addEventListener("input", freePreview);
+  $("#fr-date").addEventListener("change", freePreview);
+  $("#fr-clear").addEventListener("click", () => { $("#fr-text").value = ""; freePreview(); $("#fr-text").focus(); });
+  $("#free-dialog").addEventListener("close", () => {
+    if ($("#free-dialog").returnValue !== "print") return;
+    const item = freeItem();
+    if (!item.text.trim()) { toast("Type some text first"); return; }
+    printLabels(item, getWho(), todayISO(), Number($("#fr-copies").value) || 1);
+  });
+
+  // ---------- scan packaging (photo -> Groq vision -> editable label) ----------
+  const LS_GROQ_KEY = "dl.groqKey", LS_GROQ_MODEL = "dl.groqModel", GROQ_DEFAULT_MODEL = "qwen/qwen3.8-27b";
+  const SCAN_PROMPT = `You are reading a photo of food packaging in a UK kitchen. Return ONLY a JSON object:
+{"product": string|null, "date": string|null, "date_type": "use_by"|"best_before"|null, "batch": string|null}
+- product: short product name a chef would write, including the variety/flavour (e.g. "Heinz Vegan Mayo", "Strawberry Puree"). Max 40 characters.
+- date: the use-by or best-before date printed on the pack, as DD/MM/YY. If only month and year, use the last day of that month. Day comes before month (UK).
+- date_type: "use_by" if marked Use by / Use before / UB, "best_before" if marked Best before / BB / BBE / Best by. If unmarked, "best_before".
+- batch: the batch / lot code exactly as printed (often after L, LOT, Batch, or next to the date). Not barcodes.
+Use null for anything you cannot read clearly. Do not guess.`;
+  let scanImg = null;
+  function scanItem() {
+    return { scan: true, name: $("#sc-name").value.trim(), date: $("#sc-date").value.trim(), dateType: $("#sc-type").value, batch: $("#sc-batch").value.trim(), days: 0 };
+  }
+  function scanPreview() {
+    const c = drawLabel(scanItem(), "", todayISO(), 8, true);
+    c.className = "label-canvas";
+    $("#sc-preview").replaceChildren(c);
+  }
+  ["#sc-name", "#sc-date", "#sc-batch"].forEach((id) => $(id).addEventListener("input", scanPreview));
+  $("#sc-type").addEventListener("change", scanPreview);
+  $("#open-scan").addEventListener("click", () => {
+    if (!store.get(LS_GROQ_KEY) && !config.groqKey) { toast("Add your Groq API key in Settings first", 4000); return; }
+    $("#scan-file").click();
+  });
+  $("#sc-retake").addEventListener("click", () => $("#scan-file").click());
+  $("#scan-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try { scanImg = await resizeImage(f, 1280, 0.82); } catch { toast("Couldn't read that photo"); return; }
+    $("#sc-photo").src = scanImg;
+    for (const id of ["#sc-name", "#sc-date", "#sc-batch"]) $(id).value = "";
+    $("#sc-type").value = "use_by"; $("#sc-copies").value = "1";
+    $("#sc-status").textContent = "Reading the packaging…";
+    $("#sc-print").disabled = true;
+    scanPreview();
+    if (!$("#scan-dialog").open) $("#scan-dialog").showModal();
+    try {
+      const r = await groqRead(scanImg);
+      $("#sc-name").value = r.product || "";
+      $("#sc-date").value = r.date || "";
+      $("#sc-type").value = r.date_type === "best_before" ? "best_before" : "use_by";
+      $("#sc-batch").value = r.batch || "";
+      $("#sc-status").textContent = "Check everything below matches the pack, fix anything wrong, then Print.";
+    } catch (err) {
+      $("#sc-status").textContent = `Couldn't read it automatically (${err.message || err}). Type the details in, or Retake.`;
+    }
+    $("#sc-print").disabled = false;
+    scanPreview();
+  });
+  $("#scan-dialog").addEventListener("close", () => {
+    if ($("#scan-dialog").returnValue !== "print") return;
+    const item = scanItem();
+    if (!item.name) { toast("Add a product name first"); return; }
+    printLabels(item, getWho(), todayISO(), Number($("#sc-copies").value) || 1);
+  });
+
+  async function groqRead(dataUrl) {
+    const key = (store.get(LS_GROQ_KEY) || config.groqKey || "").trim();
+    const model = (store.get(LS_GROQ_MODEL) || "").trim() || GROQ_DEFAULT_MODEL;
+    const body = {
+      model, temperature: 0, max_completion_tokens: 1024,
+      response_format: { type: "json_object" },
+      messages: [{ role: "user", content: [{ type: "text", text: SCAN_PROMPT }, { type: "image_url", image_url: { url: dataUrl } }] }],
+    };
+    const url = "https://api.groq.com/openai/v1/chat/completions";
+    const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+    let status, data;
+    const http = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins.CapacitorHttp;
+    if (http) {   // native request: no CORS limits inside the Android app
+      const res = await http.request({ url, method: "POST", headers, data: body, connectTimeout: 30000, readTimeout: 60000 });
+      status = res.status; data = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+    } else {
+      const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+      status = res.status; data = await res.json().catch(() => ({}));
+    }
+    if (status < 200 || status >= 300) {
+      const msg = (data && data.error && (data.error.message || data.error.code)) || "";
+      const why = status === 401 ? "Groq key not accepted" : status === 429 ? "Groq says limit reached" : `Groq error ${status}`;
+      throw new Error(msg ? `${why}: ${msg}` : why);
+    }
+    let txt = String(data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || "");
+    txt = txt.replace(/<think>[\s\S]*?<\/think>/g, "");
+    const m = txt.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error("no answer");
+    const r = JSON.parse(m[0]);
+    if (r.date) r.date = normDate(String(r.date));
+    return r;
+  }
+  // Tidy a date into DD/MM/YY where possible
+  function normDate(s) {
+    const t = s.trim();
+    let m = t.match(/^(\d{1,2})[\/.\- ](\d{1,2})[\/.\- ](\d{2,4})$/);
+    if (m) return `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${m[3].slice(-2)}`;
+    m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return `${m[3]}/${m[2]}/${m[1].slice(-2)}`;
+    return t;
+  }
 
   // ---------- label (drawn on a canvas, same image for both print methods) ----------
   const NIIMBOT_PX_PER_MM = 8;      // 203 dpi
@@ -173,9 +458,11 @@
 
   // Draws the label. pxPerMm 8 = printer resolution.
   function drawLabel(p, initials, dateISO, pxPerMm = NIIMBOT_PX_PER_MM, forPrinter = false) {
+    if (p.free) return drawFreeLabel(p, initials, dateISO, pxPerMm, forPrinter);
+    if (p.scan) return drawScanLabel(p, pxPerMm, forPrinter);
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
-    const H = Math.round(L.heightMm * pxPerMm);
+    const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
     if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const ctx = c.getContext("2d");
@@ -185,7 +472,8 @@
     const pad = Math.round(1.5 * pxPerMm);
     const innerW = W - pad * 2;
     const opened = parseISO(dateISO);
-    const exp = addDays(opened, p.days);
+    let exp = addDays(opened, Math.max(0, Number(p.days) - 1)); // today counts as day 1
+    if (p.packDate) { const pd = parseISO(p.packDate); if (pd < exp) exp = pd; }   // pack's own date is sooner
     const openedTxt = fmt(opened, L.showDay);
     const expTxt = fmt(exp, L.showDay);
 
@@ -217,8 +505,9 @@
     const byTxt = `By ${initials}`;
     ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`;
     const byW = ctx.measureText(byTxt).width;
-    fitFont(ctx, `Opened ${openedTxt}`, "bold", innerW - byW - pad, rowSmall, 8);
-    ctx.fillText(`Opened ${openedTxt}`, pad, ySmallBase);
+    const word = p.dateWord === "defrosted" ? "Defrosted" : "Opened";
+    fitFont(ctx, `${word} ${openedTxt}`, "bold", innerW - byW - pad, rowSmall, 8);
+    ctx.fillText(`${word} ${openedTxt}`, pad, ySmallBase);
     ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`;
     ctx.textAlign = "right"; ctx.fillText(byTxt, W - pad, ySmallBase); ctx.textAlign = "left";
 
@@ -233,6 +522,84 @@
     return c;
   }
 
+  // Free-text label: big text, shrunk to fit; optional small "date  By XX" line at the bottom.
+  function drawFreeLabel(p, initials, dateISO, pxPerMm, forPrinter) {
+    const L = config.label;
+    let W = Math.round(L.widthMm * pxPerMm);
+    const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
+    if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#000";
+    const pad = Math.round(1.5 * pxPerMm), innerW = W - pad * 2;
+    let bottom = H - pad;
+    if (p.withDate) {
+      const row = Math.round(H * 0.15);
+      const left = fmt(parseISO(dateISO), L.showDay), right = initials ? `By ${initials}` : "";
+      ctx.font = `bold ${row}px Arial, Helvetica, sans-serif`;
+      const rightW = right ? ctx.measureText(right).width + pad : 0;
+      if (right) { ctx.textAlign = "right"; ctx.fillText(right, W - pad, H - pad); ctx.textAlign = "left"; }
+      fitFont(ctx, left, "bold", innerW - rightW, row, 8);
+      ctx.fillText(left, pad, H - pad);
+      bottom = H - pad - row - Math.round(row * 0.3);
+      ctx.fillRect(pad, bottom, innerW, Math.max(2, Math.round(0.3 * pxPerMm)));
+      bottom -= Math.round(row * 0.2);
+    }
+    const text = (p.text || "").trim() || " ";
+    const availH = bottom - pad;
+    let px = Math.round(H * 0.5), lines;
+    for (;;) {
+      ctx.font = `bold ${px}px Arial, Helvetica, sans-serif`;
+      lines = text.split(/\n/).flatMap((ln) => wrap(ctx, ln, innerW));
+      if ((lines.length * px * 1.08 <= availH && lines.every((l) => ctx.measureText(l).width <= innerW)) || px <= 10) break;
+      px -= 1;
+    }
+    const blockH = lines.length * px * 1.08;
+    let y = pad + Math.max(0, (availH - blockH) / 2) + px * 0.88;
+    ctx.textAlign = "center";
+    for (const l of lines) { if (y > bottom + px * 0.2) break; ctx.fillText(l, W / 2, y); y += px * 1.08; }
+    ctx.textAlign = "left";
+    return c;
+  }
+
+  // Scanned-packaging label: product name, "Batch ...", and the pack's own use-by / best-before date.
+  function drawScanLabel(p, pxPerMm, forPrinter) {
+    const L = config.label;
+    let W = Math.round(L.widthMm * pxPerMm);
+    const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
+    if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#000";
+    const pad = Math.round(1.5 * pxPerMm), innerW = W - pad * 2;
+    const rowSmall = Math.round(H * 0.15), rowBig = Math.round(H * 0.25);
+    const rule = Math.max(2, Math.round(0.3 * pxPerMm));
+    const yBigBase = H - pad;
+    const ySmallBase = yBigBase - rowBig - Math.round(rowSmall * 0.35);
+    const nameBottom = ySmallBase - rowSmall - Math.round(rowSmall * 0.3);
+    let namePx = Math.round(H * 0.26), lines;
+    for (;;) {
+      ctx.font = `bold ${namePx}px Arial, Helvetica, sans-serif`;
+      lines = wrap(ctx, p.name || " ", innerW);
+      const fitsW = lines.every((l) => ctx.measureText(l).width <= innerW);
+      if ((lines.length <= 2 && fitsW && lines.length * namePx * 1.05 <= nameBottom - pad + 2) || namePx <= 10) break;
+      namePx -= 1;
+    }
+    lines.slice(0, 2).forEach((l, i) => ctx.fillText(l, pad, pad + namePx * 0.88 + i * namePx * 1.05));
+    ctx.fillRect(pad, nameBottom, innerW, rule);
+    const batch = p.batch ? `Batch ${p.batch}` : "Batch —";
+    fitFont(ctx, batch, "bold", innerW, rowSmall, 8);
+    ctx.fillText(batch, pad, ySmallBase);
+    const boxTop = ySmallBase + Math.round(rowSmall * 0.3);
+    ctx.fillRect(0, boxTop, W, H - boxTop);
+    ctx.fillStyle = "#fff";
+    const big = `${p.dateType === "best_before" ? "BB" : "USE BY"} ${p.date || "—"}`;
+    fitFont(ctx, big, "bold", innerW, rowBig, 10);
+    ctx.textAlign = "center"; ctx.fillText(big, W / 2, yBigBase - Math.round(rowBig * 0.05));
+    ctx.textAlign = "left"; ctx.fillStyle = "#000";
+    return c;
+  }
+
   // ---------- printing ----------
   let nbClient = null;
   function nbAvailable() { return !!(window.niimbluelib && navigator.bluetooth); }
@@ -242,7 +609,8 @@
     if (type !== "niimbot" && type !== "phomemo") { b.hidden = true; return; }
     b.hidden = false;
     const on = type === "niimbot" ? (nbClient && nbClient.isConnected()) : phIsConnected();
-    b.textContent = on ? "🖨 Connected" : "🖨 Connect printer";
+    const known = type === "phomemo" && (NATIVE ? !!(nat.deviceId || store.get("dl.phDeviceId")) : !!ph.device);
+    b.textContent = on ? "🖨 Connected" : (sharePrinter() && known ? "🖨 Ready (shared)" : "🖨 Connect printer");
     b.classList.toggle("on", !!on);
   }
   // Remember the BluetoothDevice the user picked, so we can reconnect without the picker
@@ -316,22 +684,171 @@
       setPrinterStatus();
     } finally { printing = false; }
   }
+  // The M110 head is 48 mm (384 px) and the label sits centred under it: place the label image in the middle.
+  function centerOnHead(label) {
+    const off = Math.round((Number(config.label.offsetMm) || 0) * NIIMBOT_PX_PER_MM);
+    const head = document.createElement("canvas");
+    head.width = NIIMBOT_HEAD_PX; head.height = label.height;
+    const ctx = head.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, head.width, head.height);
+    // M110: the right-hand roll guide is fixed, so narrow rolls sit against the right edge of the head
+    const x = label.width < NIIMBOT_HEAD_PX ? NIIMBOT_HEAD_PX - label.width : Math.round((NIIMBOT_HEAD_PX - label.width) / 2);
+    ctx.drawImage(label, x + off, 0);
+    return head;
+  }
+
   // ---------- Phomemo M110 / M120 / M200-style Bluetooth printers (ESC/POS raster) ----------
   // Protocol from the open-source phomemo-tools project: header, GS v 0 raster blocks, footer.
   const PH_SERVICES = [0xff00, 0xff80, 0x18f0, 0xae30, 0xfee7,
     "e7810a71-73ae-499d-8c15-faa9aef0c3f2", "49535343-fe7d-4ae5-8fa9-9fafd205e455"];
   const ph = { device: null, char: null, timer: null };
-  function phIsConnected() { return !!(ph.char && ph.device && ph.device.gatt && ph.device.gatt.connected); }
+  // Diagnostics shown in Settings → Printer info
+  const diag = { device: "", services: [], chosen: "", mtu: "", mode: "", sent: 0, lastError: "", at: "", replies: [] };
+  // Pick the printer's data channel: prefer the Phomemo ff02 characteristic, then anything writable in ff00, then any writable.
+  function pickWritable(list) {
+    const all = [];
+    for (const s of list) for (const c of s.chars) if (c.write || c.wnr) all.push({ svc: s.uuid, ...c });
+    const lc = (u) => String(u).toLowerCase();
+    return all.find((c) => lc(c.uuid).startsWith("0000ff02")) ||
+      all.find((c) => lc(c.svc).startsWith("0000ff00")) || all[0] || null;
+  }
+  function describe(list) {
+    return list.map((s) => s.uuid.slice(4, 8) + ": " + s.chars.map((c) => c.uuid.slice(4, 8) + (c.write ? " w" : "") + (c.wnr ? " wnr" : "") + (c.notify ? " n" : "")).join(", "));
+  }
+
+  // "Share this printer" (per device): connect only while printing, then let go so other tablets can use it.
+  const sharePrinter = () => store.get("dl.sharePrinter") === "1";
+  async function phRelease() {
+    if (!sharePrinter()) return;
+    await new Promise((r) => setTimeout(r, 2500));   // let the printer finish receiving
+    if (NATIVE) {
+      if (!nat.connected) return;
+      nat.refreshing = true;
+      try { await BLE.disconnect({ deviceId: nat.deviceId }); } catch {}
+      nat.connected = false; nat.refreshing = false;
+    } else if (ph.device && ph.device.gatt.connected) {
+      ph.refreshing = true;
+      try { ph.device.gatt.disconnect(); } catch {}
+      ph.char = null; ph.refreshing = false;
+    }
+    setPrinterStatus();
+  }
+
+  // ---------- Android app (Capacitor): native Bluetooth instead of Web Bluetooth ----------
+  const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const BLE = NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins.BluetoothLe : null;
+  const nat = { ready: false, deviceId: null, svc: null, chr: null, wnr: false, mtu: 23, connected: false, listening: null, timer: null };
+  function uuid128(x) { return typeof x === "number" ? `0000${x.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : x; }
+  function toHex(bytes) { let h = ""; for (const b of bytes) h += (b < 16 ? "0" : "") + b.toString(16); return h; }
+  function natScheduleReconnect(ms) {
+    clearTimeout(nat.timer);
+    if (config.label.printer !== "phomemo" || !nat.deviceId || sharePrinter()) return;
+    nat.timer = setTimeout(() => natConnect().then(setPrinterStatus).catch(() => natScheduleReconnect(Math.min(60000, ms * 2))), ms);
+  }
+  async function natConnect(pick = false) {
+    if (!BLE) throw new Error("Bluetooth plugin missing from this app build.");
+    if (!nat.ready) { await BLE.initialize({}); nat.ready = true; }
+    if (nat.connected) return nat;
+    let id = pick ? null : (nat.deviceId || store.get("dl.phDeviceId"));
+    if (!id) {
+      const d = await BLE.requestDevice({ optionalServices: PH_SERVICES.map(uuid128) });
+      id = d.deviceId; store.set("dl.phName", d.name || "");
+    }
+    if (nat.listening !== id) {
+      await BLE.addListener(`disconnected|${id}`, () => { nat.connected = false; setPrinterStatus(); if (!nat.refreshing && !sharePrinter()) natScheduleReconnect(3000); });
+      nat.listening = id;
+    }
+    try { await BLE.connect({ deviceId: id, timeout: 10000 }); }
+    catch (e) { throw new Error("Printer not found. Is it switched on and nearby?"); }
+    const res = await BLE.getServices({ deviceId: id });
+    const list = (res.services || []).map((sv) => ({ uuid: sv.uuid, chars: (sv.characteristics || []).map((c) => ({ uuid: c.uuid, write: !!(c.properties && c.properties.write), wnr: !!(c.properties && c.properties.writeWithoutResponse), notify: !!(c.properties && c.properties.notify) })) }));
+    const sel = pickWritable(list);
+    nat.svc = sel ? sel.svc : null; nat.chr = sel ? sel.uuid : null;
+    nat.wnr = !!(sel && sel.wnr);
+    diag.device = (store.get("dl.phName") || "") + " " + id; diag.services = describe(list);
+    diag.chosen = sel ? sel.svc.slice(4, 8) + "/" + sel.uuid.slice(4, 8) : "none";
+    diag.mode = nat.wnr ? "write without response" : "write with response";
+    nat.notify = (list.find((x) => x.uuid.toLowerCase().startsWith("0000ff00")) || { chars: [] }).chars.find((c) => c.notify) || null;
+    if (!nat.chr) { try { await BLE.disconnect({ deviceId: id }); } catch {} throw new Error("Connected, but couldn't find the printer's data channel. Is this a Phomemo M110/M120?"); }
+    try { nat.mtu = (await BLE.getMtu({ deviceId: id })).value || 23; } catch {}
+    diag.mtu = nat.mtu;
+    nat.deviceId = id; store.set("dl.phDeviceId", id);
+    nat.connected = true; nat.connectedAt = Date.now();
+    if (nat.notify) {
+      try {
+        const key = `notification|${id}|${nat.svc}|${nat.notify.uuid}`;
+        if (nat.notifyKey !== key) { await BLE.addListener(key, (ev) => logReply(ev && ev.value)); nat.notifyKey = key; }
+        await BLE.startNotifications({ deviceId: id, service: nat.svc, characteristic: nat.notify.uuid });
+      } catch (e) { diag.lastError = "notify: " + (e.message || e); }
+    }
+    setPrinterStatus();
+    return nat;
+  }
+  async function natWrite(bytes) {
+    const CHUNK = Math.max(20, Math.min(128, nat.mtu - 3));
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      const value = toHex(bytes.subarray(i, i + CHUNK));
+      const args = { deviceId: nat.deviceId, service: nat.svc, characteristic: nat.chr, value };
+      if (nat.wnr) { await BLE.writeWithoutResponse(args); await new Promise((r) => setTimeout(r, 20)); }
+      else await BLE.write(args);
+      diag.sent += Math.min(CHUNK, bytes.length - i);
+    }
+  }
+  function logReply(v) {
+    let hex = typeof v === "string" ? v : "";
+    if (v && v.buffer) hex = toHex(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    hex = hex.replace(/\s+/g, "").replace(/(..)/g, "$1 ").trim();
+    diag.replies.push(new Date().toLocaleTimeString("en-GB") + "  " + hex);
+    if (diag.replies.length > 12) diag.replies.shift();
+  }
+  // Unpaired M110 links go stale after ~30 s: reconnect before a job if the link is older than 20 s.
+  async function phFreshLink() {
+    if (NATIVE) {
+      if (nat.connected && Date.now() - (nat.connectedAt || 0) > 20000) {
+        nat.refreshing = true;
+        try { await BLE.disconnect({ deviceId: nat.deviceId }); } catch {}
+        nat.connected = false;
+        await new Promise((r) => setTimeout(r, 300));
+        try { await natConnect(); } finally { nat.refreshing = false; }
+      }
+      return;
+    }
+    if (ph.device && ph.device.gatt.connected && Date.now() - (ph.connectedAt || 0) > 20000) {
+      ph.refreshing = true;
+      try { ph.device.gatt.disconnect(); } catch {}
+      ph.char = null;
+      await new Promise((r) => setTimeout(r, 300));
+      try { await phConnect(); } finally { ph.refreshing = false; }
+    }
+  }
+  async function natForget() {
+    clearTimeout(nat.timer);
+    if (nat.deviceId && nat.connected) { try { await BLE.disconnect({ deviceId: nat.deviceId }); } catch {} }
+    nat.deviceId = null; nat.connected = false;
+    try { localStorage.removeItem("dl.phDeviceId"); } catch {}
+    setPrinterStatus();
+  }
+
+
+  function phIsConnected() { if (NATIVE) return nat.connected; return !!(ph.char && ph.device && ph.device.gatt && ph.device.gatt.connected); }
   async function phFindChar(server) {
     const services = await server.getPrimaryServices();
+    const list = [], map = new Map();
     for (const svc of services) {
+      const chars = [];
       for (const c of await svc.getCharacteristics()) {
-        if (c.properties.writeWithoutResponse || c.properties.write) return c;
+        chars.push({ uuid: c.uuid, write: !!c.properties.write, wnr: !!c.properties.writeWithoutResponse, notify: !!c.properties.notify });
+        map.set(svc.uuid + "|" + c.uuid, c);
       }
+      list.push({ uuid: svc.uuid, chars });
     }
-    return null;
+    const pick = pickWritable(list);
+    diag.device = ph.device ? (ph.device.name || "") : ""; diag.services = describe(list);
+    diag.chosen = pick ? pick.svc.slice(4, 8) + "/" + pick.uuid.slice(4, 8) : "none";
+    return pick ? map.get(pick.svc + "|" + pick.uuid) : null;
   }
   async function phConnect() {
+    if (NATIVE) return natConnect();
     if (!navigator.bluetooth) throw new Error("This browser can't use Bluetooth. Use Chrome on Android, or Chrome/Edge on a PC.");
     if (phIsConnected()) return ph;
     if (!ph.device) {
@@ -348,31 +865,39 @@
       dev.addEventListener("gattserverdisconnected", () => {
         ph.char = null; setPrinterStatus();
         clearTimeout(ph.timer);
+        if (ph.refreshing || sharePrinter()) return;
         const retry = (ms) => { ph.timer = setTimeout(() => phConnect().then(setPrinterStatus).catch(() => retry(Math.min(60000, ms * 2))), ms); };
         if (config.label.printer === "phomemo") retry(3000);
       });
     }
     const server = await ph.device.gatt.connect();
     ph.char = await phFindChar(server);
+    ph.connectedAt = Date.now();
+    try {
+      const svc = ph.char && ph.char.service;
+      const chars = svc ? await svc.getCharacteristics() : [];
+      const n = chars.find((c) => c.properties.notify);
+      if (n) { n.addEventListener("characteristicvaluechanged", (e) => logReply(e.target.value)); await n.startNotifications(); }
+    } catch (e) { diag.lastError = "notify: " + (e.message || e); }
     if (!ph.char) throw new Error("Connected, but couldn't find the printer's data channel. Is this a Phomemo M110/M120/M200?");
     setPrinterStatus();
     return ph;
   }
   async function phWrite(bytes) {
+    if (NATIVE) return natWrite(bytes);
     const CHUNK = 128;
     const c = ph.char;
+    diag.mode = c.properties.writeWithoutResponse ? "write without response" : "write with response";
     for (let i = 0; i < bytes.length; i += CHUNK) {
       const part = bytes.subarray(i, i + CHUNK);
-      if (c.properties.writeWithoutResponse && c.writeValueWithoutResponse) {
-        await c.writeValueWithoutResponse(part);
-        await new Promise((r) => setTimeout(r, 8));
-      } else if (c.writeValueWithResponse) {
-        await c.writeValueWithResponse(part);
-      } else {
-        await c.writeValue(part);
-      }
+      if (c.properties.writeWithoutResponse && c.writeValueWithoutResponse) { await c.writeValueWithoutResponse(part); await new Promise((r) => setTimeout(r, 20)); }
+      else if (c.writeValueWithResponse) await c.writeValueWithResponse(part);
+      else await c.writeValue(part);
+      diag.sent += part.length;
     }
   }
+
+
   // Canvas -> 1-bit rows, MSB first, black = 1.
   function phRaster(canvas) {
     const W = canvas.width, H = canvas.height, bpr = Math.ceil(W / 8);
@@ -387,34 +912,50 @@
     }
     return { bpr, rows: H, data: out };
   }
+  // Job as separate steps with pauses, matching known-working M110 clients (phomemo-tools / phomymo).
   function phJob(r, density) {
-    const dens = [4, 6, 8, 10, 12][Math.min(5, Math.max(1, density)) - 1];
-    const parts = [Uint8Array.from([0x1b, 0x4e, 0x0d, 0x02, 0x1b, 0x4e, 0x04, dens, 0x1f, 0x11, 0x0a])]; // speed, darkness, gap labels
+    const dens = [6, 8, 10, 12, 14][Math.min(5, Math.max(1, density)) - 1];
+    const steps = [
+      { b: Uint8Array.from([0x1b, 0x4e, 0x0d, 0x05]), wait: 30 },   // speed
+      { b: Uint8Array.from([0x1b, 0x4e, 0x04, dens]), wait: 30 },   // darkness
+      { b: Uint8Array.from([0x1f, 0x11, 0x0a]), wait: 30 },         // labels with gaps
+    ];
+    const raster = [];
     for (let y = 0; y < r.rows; y += 255) {
       const n = Math.min(255, r.rows - y);
-      parts.push(Uint8Array.from([0x1d, 0x76, 0x30, 0x00, r.bpr & 0xff, r.bpr >> 8, n & 0xff, n >> 8]));
-      parts.push(r.data.subarray(y * r.bpr, (y + n) * r.bpr));
+      raster.push(Uint8Array.from([0x1d, 0x76, 0x30, 0x00, r.bpr & 0xff, r.bpr >> 8, n & 0xff, n >> 8]));
+      raster.push(r.data.subarray(y * r.bpr, (y + n) * r.bpr));
     }
-    parts.push(Uint8Array.from([0x1f, 0xf0, 0x05, 0x00, 0x1f, 0xf0, 0x03, 0x00])); // feed to next label
-    const total = parts.reduce((a, b) => a + b.length, 0);
-    const job = new Uint8Array(total); let o = 0;
-    for (const p of parts) { job.set(p, o); o += p.length; }
-    return job;
+    const total = raster.reduce((x, p) => x + p.length, 0);
+    const rb = new Uint8Array(total); let o = 0;
+    for (const p of raster) { rb.set(p, o); o += p.length; }
+    steps.push({ b: rb, wait: 300 });
+    steps.push({ b: Uint8Array.from([0x1f, 0xf0, 0x05, 0x00, 0x1f, 0xf0, 0x03, 0x00]), wait: 500 }); // feed to next label
+    return steps;
   }
   async function printPhomemo(p, initials, dateISO, copies) {
     if (printing) return;
     printing = true;
     try {
-      await phConnect();
-      const job = phJob(phRaster(drawLabel(p, initials, dateISO, NIIMBOT_PX_PER_MM, true)), Number(config.label.density) || 3);
+      try { await phConnect(); }
+      catch (e) {
+        if (!sharePrinter() || !(NATIVE ? nat.deviceId : ph.device)) throw e;
+        toast("Printer busy, trying again…", 3000);
+        await new Promise((r) => setTimeout(r, 2500));
+        try { await phConnect(); } catch { throw new Error("Printer busy or off. Another tablet may be printing; try again in a moment."); }
+      }
+      diag.sent = 0; diag.lastError = ""; diag.at = new Date().toLocaleTimeString("en-GB");
+      const job = phJob(phRaster(centerOnHead(drawLabel(p, initials, dateISO, NIIMBOT_PX_PER_MM, true))), Number(config.label.density) || 3);
       toast(`Printing ${copies > 1 ? copies + " × " : ""}${p.name}…`, 4000);
+      await phFreshLink();
       for (let i = 0; i < copies; i++) {
-        await phWrite(job);
+        for (const st of job) { await phWrite(st.b); await new Promise((r) => setTimeout(r, st.wait)); }
         if (i < copies - 1) await new Promise((r) => setTimeout(r, 1500));
       }
       toast("Printed");
+      phRelease();
     } catch (err) {
-      toast(`Print failed: ${err.message || err}`, 5000);
+      diag.lastError = String(err && err.message || err); toast(`Print failed: ${err.message || err}`, 5000);
       setPrinterStatus();
     } finally { printing = false; }
   }
@@ -476,6 +1017,33 @@
   });
 
   // ---------- settings ----------
+  // Android back button: Capacitor goes "back" in page history before closing the app,
+  // so opening Settings or a pop-up adds a history step, and Back closes that instead.
+  let ignorePop = 0;
+  function navPush(kind) { try { history.pushState({ nav: kind }, ""); } catch {} }
+  function navPopSilently() { ignorePop++; history.back(); }
+  window.addEventListener("popstate", () => {
+    if (ignorePop > 0) { ignorePop--; return; }
+    const open = [...document.querySelectorAll("dialog[open]")].pop();
+    if (open) { open._fromPop = true; open.close("cancel"); return; }
+    if (!$("#settings").hidden) {
+      if (dirty && !confirm("You have unsaved changes. Leave without saving?")) { navPush("settings"); return; }
+      dirty = false; show("home"); renderGrid();
+    }
+  });
+  const origShowModal = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () {
+    origShowModal.call(this);
+    if (!this._navHooked) {
+      this._navHooked = true;
+      this.addEventListener("close", () => {
+        if (this._fromPop) { this._fromPop = false; return; }
+        if (history.state && history.state.nav === "dialog") navPopSilently();
+      });
+    }
+    navPush("dialog");
+  };
+
   function show(view) {
     $("#home").hidden = view !== "home";
     $(".bar").hidden = view !== "home";
@@ -483,8 +1051,10 @@
     window.scrollTo(0, 0);
   }
   $("#open-settings").addEventListener("click", () => {
+    navPush("settings");
     show("settings");
-    $("#mode-badge").textContent = mode === "server" ? "Shared across devices" : "This device only";
+    $("#mode-badge").textContent = mode === "server" ? (sbOn() ? `Shared: ${store.get(LS_SITE)}` : "Shared across devices") : "This device only";
+    renderShare();
     const needPin = mode === "server" && !sess.get(SS_PIN);
     $("#pin-gate").hidden = !needPin;
     $("#settings-body").hidden = needPin;
@@ -493,15 +1063,20 @@
   $("#close-settings").addEventListener("click", () => {
     if (dirty && !confirm("You have unsaved changes. Leave without saving?")) return;
     dirty = false; show("home"); renderGrid();
+    if (history.state && history.state.nav === "settings") navPopSilently();
   });
   $("#pin-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const pin = $("#pin-input").value;
     $("#pin-error").hidden = true;
     try {
-      const res = await fetch(API + "?check=1", { method: "POST", headers: { "x-admin-pin": pin } });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Wrong PIN");
+      if (sbOn()) {
+        if (!(await sb.check(store.get(LS_SITE), pin))) throw new Error("Wrong PIN");
+      } else {
+        const res = await fetch(API + "?check=1", { method: "POST", headers: { "x-admin-pin": pin } });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || "Wrong PIN");
+      }
       sess.set(SS_PIN, pin);
       $("#pin-input").value = "";
       $("#pin-gate").hidden = true; $("#settings-body").hidden = false;
@@ -518,7 +1093,14 @@
   }
   function fillFields() {
     $("#staff-input").value = draft.staff.join(", ");
+    $("#groq-key").value = store.get("dl.groqKey") || draft.groqKey || "";
+    $("#share-printer").checked = sharePrinter();
+    $("#groq-model").value = store.get("dl.groqModel") || "";
     $("#label-w").value = draft.label.widthMm;
+    $("#label-off").value = draft.label.offsetMm || 0;
+    $("#label-len").value = draft.label.lenAdjMm || 0;
+    $("#tile-size").value = store.get("dl.tile") || "m";
+    $("#label-preset").value = PRESETS.includes(`${draft.label.widthMm}x${draft.label.heightMm}`) ? `${draft.label.widthMm}x${draft.label.heightMm}` : "custom";
     $("#label-h").value = draft.label.heightMm;
     $("#printer-type").value = draft.label.printer;
     $("#density").value = draft.label.density;
@@ -534,23 +1116,52 @@
       <div class="pitem" data-id="${esc(p.id)}">
         <div class="thumb" style="${p.image ? `background-image:url('${p.image}')` : `background:${esc(p.color || "#64748b")}`}">${p.image ? "" : esc((p.name || "?").charAt(0).toUpperCase())}</div>
         <div class="grow"><b>${esc(p.name)}</b><div class="muted">${esc(lifeText(p.days))}</div></div>
-        <div class="move">
-          <button type="button" data-move="-1" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
-          <button type="button" data-move="1" ${i === draft.products.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
-        </div>
+        <div class="drag" aria-label="Drag to reorder">☰</div>
       </div>`).join("") || `<p class="muted">No products yet.</p>`;
   }
   $("#product-list").addEventListener("click", (e) => {
     const row = e.target.closest(".pitem"); if (!row) return;
     const idx = draft.products.findIndex((p) => p.id === row.dataset.id);
-    const mv = e.target.closest("[data-move]");
-    if (mv) {
-      const j = idx + Number(mv.dataset.move);
-      [draft.products[idx], draft.products[j]] = [draft.products[j], draft.products[idx]];
-      markDirty(); renderProductList(); return;
-    }
+    if (e.target.closest(".drag")) return;
     openEditor(draft.products[idx]);
   });
+
+  // Drag ☰ to reorder (touch and mouse). Rows swap live; order is saved into the draft on release.
+  let drag = null;
+  $("#product-list").addEventListener("pointerdown", (e) => {
+    const h = e.target.closest(".drag"); if (!h) return;
+    const row = h.closest(".pitem");
+    e.preventDefault(); h.setPointerCapture(e.pointerId);
+    drag = { row, handle: h, startY: e.clientY, offset: 0 };
+    row.classList.add("dragging");
+  });
+  $("#product-list").addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const list = $("#product-list");
+    let dy = e.clientY - drag.startY;
+    drag.row.style.transform = `translateY(${dy - drag.offset}px)`;
+    const prev = drag.row.previousElementSibling, next = drag.row.nextElementSibling;
+    const r = drag.row.getBoundingClientRect(), mid = r.top + r.height / 2;
+    if (next && mid > next.getBoundingClientRect().top + next.offsetHeight / 2) {
+      const step = next.offsetHeight + 8; list.insertBefore(next, drag.row); drag.offset += step;
+    } else if (prev && mid < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
+      const step = prev.offsetHeight + 8; list.insertBefore(drag.row, prev); drag.offset -= step;
+    }
+    drag.row.style.transform = `translateY(${dy - drag.offset}px)`;
+    // auto-scroll near the screen edges
+    if (e.clientY < 90) window.scrollBy(0, -12); else if (e.clientY > innerHeight - 110) window.scrollBy(0, 12);
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag.row.classList.remove("dragging"); drag.row.style.transform = "";
+    const ids = [...$("#product-list").querySelectorAll(".pitem")].map((r) => r.dataset.id);
+    const before = draft.products.map((p) => p.id).join();
+    draft.products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    if (draft.products.map((p) => p.id).join() !== before) markDirty();
+    drag = null;
+  };
+  $("#product-list").addEventListener("pointerup", endDrag);
+  $("#product-list").addEventListener("pointercancel", endDrag);
 
   const COLORS = ["#0f766e", "#b45309", "#7c3aed", "#be123c", "#1d4ed8", "#15803d", "#a16207", "#475569"];
   $("#add-product").addEventListener("click", () => {
@@ -561,7 +1172,7 @@
   function setEdImage(src, color, name) {
     edImage = src || "";
     const el = $("#ed-img");
-    el.style.background = edImage ? `center/cover url('${edImage}')` : (color || "#64748b");
+    el.style.background = edImage ? `#fff center/contain no-repeat url('${edImage}')` : (color || "#64748b");
     el.textContent = edImage ? "" : (name || "?").charAt(0).toUpperCase();
   }
   function openEditor(p) {
@@ -569,11 +1180,44 @@
     $("#ed-title").textContent = p._new ? "Add product" : "Edit product";
     $("#ed-name").value = p.name;
     $("#ed-days").value = p.days;
+    fillLife(Number(p.days));
     $("#ed-color").value = p.color || "#64748b";
+    $("#ed-word").value = p.dateWord === "defrosted" ? "defrosted" : "opened";
     $("#ed-delete").hidden = !!p._new;
     setEdImage(p.image, p.color, p.name);
     $("#edit-dialog").showModal();
   }
+  // Shelf-life dropdown: options are day counts; months = 28 days each
+  function lifeLabel(n) { return n <= 1 ? "Use same day" : (n >= 56 && n % 28 === 0) ? `${n / 28} months (${n} days)` : `${n} days`; }
+  function sortedOpts() { return [...new Set(draft.shelfOptions.map(Number))].sort((a, b) => a - b); }
+  function fillLife(days) {
+    const opts = sortedOpts();
+    const list = opts.includes(days) ? opts : [...opts, days].sort((a, b) => a - b);
+    $("#ed-life").innerHTML = list.map((n) => `<option value="${n}">${esc(lifeLabel(n))}</option>`).join("") + `<option value="other">Other… (add / remove options)</option>`;
+    $("#ed-life").value = String(days);
+    $("#ed-other").hidden = true;
+    $("#ed-opts").innerHTML = opts.map((n) => `<button type="button" class="ghost" data-rm="${n}">${esc(lifeLabel(n))} ✕</button>`).join("");
+  }
+  $("#ed-life").addEventListener("change", () => {
+    const v = $("#ed-life").value;
+    if (v === "other") { $("#ed-other").hidden = false; $("#ed-life").value = String($("#ed-days").value); $("#ed-new-n").focus(); return; }
+    $("#ed-days").value = v;
+  });
+  $("#ed-add-opt").addEventListener("click", () => {
+    const n = parseInt($("#ed-new-n").value, 10);
+    if (!(n >= 0)) { toast("Type a number first"); return; }
+    const days = $("#ed-new-unit").value === "months" ? n * 28 : n;
+    if (!draft.shelfOptions.map(Number).includes(days)) draft.shelfOptions.push(days);
+    $("#ed-days").value = days; $("#ed-new-n").value = "";
+    fillLife(days); markDirty(); toast(`Added ${lifeLabel(days)}`);
+  });
+  $("#ed-opts").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-rm]"); if (!b) return;
+    const n = Number(b.dataset.rm);
+    if (draft.shelfOptions.length <= 1) { toast("Keep at least one option"); return; }
+    draft.shelfOptions = draft.shelfOptions.filter((x) => Number(x) !== n);
+    fillLife(Number($("#ed-days").value)); $("#ed-other").hidden = false; markDirty();
+  });
   $("#ed-color").addEventListener("input", () => setEdImage(edImage, $("#ed-color").value, $("#ed-name").value));
   $("#ed-clear-img").addEventListener("click", () => setEdImage("", $("#ed-color").value, $("#ed-name").value));
   $("#ed-file").addEventListener("change", async (e) => {
@@ -592,7 +1236,7 @@
     if ($("#edit-dialog").returnValue !== "ok" || !editing) return;
     const name = $("#ed-name").value.trim();
     if (!name) return;
-    const updated = { id: editing.id, name, days: Math.max(0, parseInt($("#ed-days").value, 10) || 0), image: edImage, color: $("#ed-color").value };
+    const updated = { id: editing.id, name, days: Math.max(0, parseInt($("#ed-days").value, 10) || 0), image: edImage, color: $("#ed-color").value, dateWord: $("#ed-word").value };
     const i = draft.products.findIndex((p) => p.id === editing.id);
     if (i >= 0) draft.products[i] = updated; else draft.products.push(updated);
     editing = null; markDirty(); renderProductList();
@@ -615,10 +1259,34 @@
     });
   }
 
+  $("#share-printer").addEventListener("change", () => { store.set("dl.sharePrinter", $("#share-printer").checked ? "1" : "0"); if ($("#share-printer").checked) phRelease(); else setPrinterStatus(); });
+  $("#groq-key").addEventListener("input", () => { const k = $("#groq-key").value.trim(); store.set("dl.groqKey", k); draft.groqKey = k; markDirty(); });
+  $("#groq-model").addEventListener("input", () => store.set("dl.groqModel", $("#groq-model").value.trim()));
   $("#staff-input").addEventListener("input", () => {
-    draft.staff = $("#staff-input").value.split(/[,\s]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
+    draft.staff = $("#staff-input").value.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
     draft.staff = [...new Set(draft.staff)];
     markDirty();
+  });
+  const PRESETS = ["40x30", "50x30", "50x25", "40x20", "50x40", "50x50", "30x20"];
+  $("#label-preset").addEventListener("input", () => {
+    const v = $("#label-preset").value; if (v === "custom") return;
+    const [w, h] = v.split("x").map(Number);
+    draft.label.widthMm = w; draft.label.heightMm = h;
+    $("#label-w").value = w; $("#label-h").value = h; markDirty();
+  });
+  $("#tile-size").addEventListener("change", () => { store.set("dl.tile", $("#tile-size").value); applyTileSize(); });
+  // Section shortcuts: scroll below the sticky header
+  document.querySelector(".snav").addEventListener("click", (e) => {
+    const a = e.target.closest("a"); if (!a) return; e.preventDefault();
+    const el = document.querySelector(a.getAttribute("href"));
+    const y = el.getBoundingClientRect().top + window.scrollY - document.querySelector(".snav").offsetHeight - 70;
+    window.scrollTo({ top: y, behavior: "smooth" });
+  });
+  $("#label-len").addEventListener("input", () => { draft.label.lenAdjMm = Math.max(-6, Math.min(3, Number($("#label-len").value) || 0)); markDirty(); });
+  $("#label-off").addEventListener("input", () => { draft.label.offsetMm = Math.max(-10, Math.min(10, Number($("#label-off").value) || 0)); markDirty(); });
+  for (const sel of ["#label-w", "#label-h"]) $(sel).addEventListener("input", () => {
+    const k = `${$("#label-w").value}x${$("#label-h").value}`;
+    $("#label-preset").value = PRESETS.includes(k) ? k : "custom";
   });
   for (const [sel, key, num] of [["#label-w", "widthMm", 1], ["#label-h", "heightMm", 1], ["#density", "density", 2], ["#printer-type", "printer", 3], ["#show-day", "showDay"], ["#quick-print", "quickPrint"]]) {
     $(sel).addEventListener("input", () => {
@@ -642,13 +1310,64 @@
     try {
       await saveConfig(draft, sess.get(SS_PIN));
       dirty = false;
-      $("#save-status").textContent = mode === "server" ? "Saved. All devices will see this." : "Saved on this device.";
+      $("#save-status").textContent = mode === "server" ? "Saved. Other devices update when reopened (or within 5 minutes)." : "Saved on this device.";
       toast("Saved");
     } catch (err) {
       $("#save-status").textContent = err.message;
       if (/PIN/i.test(err.message)) { sessionStorage.removeItem(SS_PIN); }
     } finally { $("#save").disabled = false; }
   });
+
+  // Share card: join / create a shared list, or leave it
+  function renderShare() {
+    const on = sbOn();
+    $("#share-off").hidden = on; $("#share-on").hidden = !on;
+    $("#share-site-name").textContent = store.get(LS_SITE) || "";
+    $("#share-msg").hidden = true;
+  }
+  function shareMsg(t) { $("#share-msg").textContent = t; $("#share-msg").hidden = false; }
+  function shareInputs() {
+    const site = $("#share-site").value.trim().toLowerCase().replace(/\s+/g, "-");
+    const pin = $("#share-pin").value.trim();
+    if (site.length < 4) { shareMsg("Site code needs at least 4 characters."); return null; }
+    if (pin.length < 4) { shareMsg("PIN needs at least 4 digits."); return null; }
+    return { site, pin };
+  }
+  $("#share-join").addEventListener("click", async () => {
+    const v = shareInputs(); if (!v) return;
+    try {
+      if (!(await sb.check(v.site, v.pin))) throw new Error("Site code or PIN not right.");
+      const r = await sb.get(v.site);
+      if (!r || !r.config) throw new Error("No shared list with that site code.");
+      store.set(LS_SITE, v.site); sess.set(SS_PIN, v.pin);
+      config = normalise(r.config); store.set(LS_CONFIG, JSON.stringify(config)); mode = "server";
+      draft = clone(config); dirty = false; fillFields(); renderProductList(); renderShare();
+      $("#mode-badge").textContent = `Shared: ${v.site}`;
+      toast("Joined. This device now uses the shared list.");
+    } catch (err) { shareMsg(err.message || String(err)); }
+  });
+  $("#share-create").addEventListener("click", async () => {
+    const v = shareInputs(); if (!v) return;
+    try {
+      const existing = await sb.get(v.site);
+      if (existing && existing.config) throw new Error("That site code is taken. Use Join, or pick another code.");
+      await sb.save(v.site, v.pin, normalise(draft));
+      store.set(LS_SITE, v.site); sess.set(SS_PIN, v.pin); mode = "server";
+      config = normalise(draft); store.set(LS_CONFIG, JSON.stringify(config)); dirty = false;
+      renderShare(); $("#mode-badge").textContent = `Shared: ${v.site}`;
+      toast("Shared list created. Join it on the other devices with the same code and PIN.", 5000);
+    } catch (err) { shareMsg(err.message || String(err)); }
+  });
+  $("#share-leave").addEventListener("click", () => {
+    if (!confirm("Stop sharing on this device? It keeps a copy of the current list.")) return;
+    store.set(LS_SITE, ""); sessionStorage.removeItem(SS_PIN); mode = "local"; store.set(LS_MODE, "local");
+    renderShare(); $("#mode-badge").textContent = "This device only";
+  });
+  // Pick up changes made on other devices when the app comes back to the front
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && sbOn() && !$("#home").hidden) load();
+  });
+  setInterval(() => { if (sbOn() && !$("#home").hidden && document.visibilityState === "visible") load(); }, 5 * 60 * 1000);
 
   $("#export").addEventListener("click", () => {
     const blob = new Blob([JSON.stringify(normalise(draft), null, 2)], { type: "application/json" });
@@ -684,6 +1403,10 @@
 
   load().then(async () => {
     keepAwake();
+    // Android app: reconnect to the saved printer automatically.
+    if (NATIVE && config.label.printer === "phomemo" && store.get("dl.phDeviceId") && !sharePrinter()) {
+      natConnect().catch(() => natScheduleReconnect(5000));
+    }
     // If the browser already allows the printer, connect without a tap.
     if (config.label.printer === "niimbot" && navigator.bluetooth && navigator.bluetooth.getDevices && window.niimbluelib) {
       try {
@@ -694,5 +1417,38 @@
     }
   });
 
-  if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js"); } catch {} }
+  const infoBtn = document.getElementById("printer-info-btn");
+  if (infoBtn) infoBtn.addEventListener("click", async () => {
+    const el = document.getElementById("printer-info");
+    el.hidden = false; el.textContent = "Asking the printer…";
+    try {
+      if (config.label.printer === "phomemo" && phIsConnected() && !printing) {
+        await phWrite(Uint8Array.from([0x1f, 0x11, 0x08])); await new Promise((r) => setTimeout(r, 300)); // battery
+        await phWrite(Uint8Array.from([0x1f, 0x11, 0x11])); await new Promise((r) => setTimeout(r, 300)); // paper
+        await phWrite(Uint8Array.from([0x1f, 0x11, 0x07])); await new Promise((r) => setTimeout(r, 500)); // firmware
+      }
+    } catch (e) { diag.lastError = "query: " + (e.message || e); }
+    el.textContent = [
+      "App: " + (NATIVE ? "Android app" : "browser"),
+      "Printer: " + (diag.device || "not connected yet"),
+      "Connected: " + (phIsConnected() ? "yes" : "no"),
+      "Channel used: " + (diag.chosen || "-") + "  (" + (diag.mode || "-") + ")",
+      "MTU: " + (diag.mtu || "-"),
+      "Last print: " + (diag.at || "-") + ", bytes sent " + diag.sent,
+      "Last error: " + (diag.lastError || "none"),
+      "Printer replies:", ...(diag.replies.length ? diag.replies.map((x) => "  " + x) : ["  none"]),
+      "Services:", ...diag.services.map((x) => "  " + x),
+    ].join("\n");
+  });
+
+  // Forget / change printer (Settings)
+  const forgetBtn = document.getElementById("forget-printer");
+  if (forgetBtn) forgetBtn.addEventListener("click", async () => {
+    if (NATIVE) await natForget();
+    ph.device = null; ph.char = null;
+    try { localStorage.removeItem("dl.phName"); localStorage.removeItem("dl.printerName"); } catch {}
+    toast("Printer forgotten. Tap Connect printer to pick one.");
+  });
+
+  if (!NATIVE && "serviceWorker" in navigator) { try { navigator.serviceWorker.register("sw.js"); } catch {} }
 })();
