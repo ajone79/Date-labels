@@ -67,6 +67,12 @@
     <form method="dialog" id="copies-form">
       <h2 id="cd-name">Product</h2>
       <p class="muted" id="cd-who"></p>
+      <label>Opened on</label>
+      <div class="row pack-row">
+        <input type="date" id="cd-open">
+        <button type="button" id="cd-open-today" class="ghost">Today</button>
+      </div>
+      <p class="muted" id="cd-open-hint"></p>
       <label>Pack date is sooner? (optional)</label>
       <div class="row pack-row">
         <input type="date" id="cd-pack">

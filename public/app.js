@@ -292,25 +292,41 @@
     $("#cd-name").textContent = p.name;
     $("#cd-who").textContent = who ? `How many labels? Printing as ${who}.` : "Tap your name at the top first.";
     $("#copies-form").querySelectorAll(".copies-grid button").forEach((b) => (b.disabled = !who));
+    $("#cd-open").value = todayISO(); $("#cd-open").max = todayISO();
     $("#cd-pack").value = ""; packHint();
     $("#copies-dialog").showModal();
   }
+  // Opened date for a replacement label (e.g. the old one fell off). Never in the future.
+  function cdOpened() {
+    const v = $("#cd-open").value;
+    return v && v <= todayISO() ? v : todayISO();
+  }
   function packHint() {
     const v = $("#cd-pack").value, h = $("#cd-pack-hint");
+    const oh = $("#cd-open-hint");
+    if (copiesFor) {
+      const o = cdOpened();
+      const ub = addDays(parseISO(o), Math.max(0, Number(copiesFor.days) - 1));
+      oh.textContent = o === todayISO() ? "Change this to reprint a label for something opened earlier."
+        : ub < parseISO(todayISO()) ? `⚠ Use by would be ${fmt(ub, true)}, which has already passed. Don't use this product.`
+        : `Label will say opened ${fmt(parseISO(o), true)}, use by ${fmt(ub, true)}.`;
+    }
     if (!v || !copiesFor) { h.textContent = "Only if the pack's own date is sooner than the usual shelf life."; return; }
-    const normal = addDays(parseISO(todayISO()), Math.max(0, Number(copiesFor.days) - 1));
+    const normal = addDays(parseISO(cdOpened()), Math.max(0, Number(copiesFor.days) - 1));
     const pd = parseISO(v);
     h.textContent = pd < parseISO(todayISO()) ? "⚠ That date has already passed. Don't use this product."
       : pd < normal ? `Use by will be ${fmt(pd, true)} (the pack date) instead of ${fmt(normal, true)}.`
       : `The usual use by (${fmt(normal, true)}) is already sooner, so that will be used.`;
   }
   $("#cd-pack").addEventListener("input", packHint);
+  $("#cd-open").addEventListener("input", packHint);
+  $("#cd-open-today").addEventListener("click", () => { $("#cd-open").value = todayISO(); packHint(); });
   $("#cd-pack-clear").addEventListener("click", () => { $("#cd-pack").value = ""; packHint(); });
   $("#copies-dialog").addEventListener("close", () => {
     const n = Number($("#copies-dialog").returnValue);
     const who = getWho();
     const packDate = $("#cd-pack").value;
-    if (copiesFor && n > 0 && who) printLabels(packDate ? Object.assign({}, copiesFor, { packDate }) : copiesFor, who, todayISO(), n);
+    if (copiesFor && n > 0 && who) printLabels(packDate ? Object.assign({}, copiesFor, { packDate }) : copiesFor, who, cdOpened(), n);
     copiesFor = null;
   });
 
