@@ -225,6 +225,51 @@
 
   function setNote(msg) { const n = $("#sync-note"); n.textContent = msg; n.hidden = !msg; }
 
+  // ---------- expiry tracker: last printed use-by date per product (this device) ----------
+  // One entry per product. A new label for the same product replaces the old date.
+  const LS_EXPIRY = "dl.expiry";
+  function useByISO(p, dateISO) {
+    let exp = addDays(parseISO(dateISO), Math.max(0, Number(p.days) - 1));   // opening day = day 1
+    if (p.packDate) { const pd = parseISO(p.packDate); if (pd < exp) exp = pd; }
+    return `${exp.getFullYear()}-${String(exp.getMonth() + 1).padStart(2, "0")}-${String(exp.getDate()).padStart(2, "0")}`;
+  }
+  function getExpiry() { try { return JSON.parse(store.get(LS_EXPIRY) || "{}") || {}; } catch { return {}; } }
+  function recordExpiry(p, dateISO) {
+    if (!p || p.free || p.scan || !p.id) return;
+    const all = getExpiry();
+    all[p.id] = { useBy: useByISO(p, dateISO), opened: dateISO, name: p.name, at: Date.now() };
+    store.set(LS_EXPIRY, JSON.stringify(all));
+    renderExpiry();
+  }
+  function renderExpiry() {
+    const box = $("#expiry"); if (!box) return;
+    const today = todayISO();
+    const tmr = useByISO({ days: 2 }, today);
+    const all = getExpiry();
+    const rows = Object.entries(all)
+      .map(([id, e]) => { const p = config.products.find((x) => x.id === id); return Object.assign({ id, name: p ? p.name : e.name }, e); })
+      .filter((e) => e.useBy === today || e.useBy === tmr)
+      .sort((a, b) => a.useBy.localeCompare(b.useBy) || a.name.localeCompare(b.name));
+    const chips = (when) => rows.filter((e) => e.useBy === when).map((e) =>
+      `<button type="button" class="exp-chip" data-exp="${esc(e.id)}" title="Tap when it's used up or binned">${esc(e.name)} <span aria-hidden="true">✕</span></button>`).join("");
+    const t = chips(today), m = chips(tmr);
+    box.innerHTML =
+      (t ? `<div class="exp-row today"><span class="exp-label">Use by today</span><div class="exp-chips">${t}</div></div>` : "") +
+      (m ? `<div class="exp-row tomorrow"><span class="exp-label">Use by tomorrow</span><div class="exp-chips">${m}</div></div>` : "");
+    box.hidden = !rows.length;
+    box.dataset.day = today;
+  }
+  $("#expiry").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-exp]"); if (!b) return;
+    const all = getExpiry(); const it = all[b.dataset.exp];
+    delete all[b.dataset.exp]; store.set(LS_EXPIRY, JSON.stringify(all));
+    renderExpiry();
+    if (it) toast(`${it.name} cleared from the list`);
+  });
+  // Roll the list over at midnight and when the app comes back to the front
+  setInterval(() => { if ($("#expiry").dataset.day !== todayISO()) renderExpiry(); }, 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") renderExpiry(); });
+
   // ---------- home grid ----------
   function tilePic(p) {
     if (p.image) return `<div class="pic img" style="background-image:url('${p.image}')"></div>`;
@@ -235,6 +280,7 @@
   function renderGrid() {
     applyTileSize();
     renderWho();
+    renderExpiry();
     const q = $("#search").value.trim().toLowerCase();
     const list = config.products.filter((p) => !q || p.name.toLowerCase().includes(q));
     $("#grid").innerHTML = list.map((p) => `
@@ -729,6 +775,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
         await client.protocol.printEnd();
       }
       toast("Printed");
+      recordExpiry(p, dateISO);
     } catch (err) {
       toast(`Print failed: ${err.message || err}`, 5000);
       setPrinterStatus();
@@ -1003,6 +1050,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
         if (i < copies - 1) await new Promise((r) => setTimeout(r, 1500));
       }
       toast("Printed");
+      recordExpiry(p, dateISO);
       phRelease();
     } catch (err) {
       diag.lastError = String(err && err.message || err); toast(`Print failed: ${err.message || err}`, 5000);
@@ -1017,6 +1065,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
     $("#print-area").innerHTML = Array.from({ length: copies }, () =>
       `<img class="label-img" src="${url}" style="width:${L.widthMm}mm;height:${L.heightMm}mm">`).join("");
     setTimeout(() => { window.print(); }, 50);
+    recordExpiry(p, dateISO);
   }
   function printLabels(p, initials, dateISO, copies) {
     store.set(LS_INITIALS, initials);
