@@ -196,3 +196,18 @@ body[data-tile="s"] .tile .days { font-size: 11px; }
 .cut-bar span { flex: 1 1 100%; font-weight: 600; }
 .pitem .cutbtn, .pitem .pastebtn { min-height: 40px; padding: 6px 12px; white-space: nowrap; }
 .pitem.cut { border: 2px dashed var(--accent); opacity: .75; }
+
+/* Expiring today / tomorrow list */
+.expiry { display: grid; gap: 8px; margin-bottom: 14px; }
+.exp-row { display: flex; align-items: center; gap: 10px; border-radius: 10px; padding: 8px 12px; }
+.exp-row.today { background: #fde8e7; color: #8a1c12; }
+.exp-row.tomorrow { background: #fff4e5; color: #7a4a00; }
+.exp-label { font-weight: 700; white-space: nowrap; min-width: 9.5em; }
+.exp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.exp-chip { min-height: 36px; padding: 4px 12px; border-radius: 999px; border: 1px solid currentColor; background: transparent; color: inherit; font-weight: 600; }
+.exp-chip span { opacity: .6; margin-left: 4px; }
+@media (prefers-color-scheme: dark) {
+  .exp-row.today { background: #3b1512; color: #ffb4ab; }
+  .exp-row.tomorrow { background: #3a2a10; color: #ffd8a0; }
+}
+@media (max-width: 520px) { .exp-row { flex-direction: column; align-items: flex-start; } }
