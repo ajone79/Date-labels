@@ -114,6 +114,7 @@
         config = normalise(cached ? JSON.parse(cached) : null);
         setNote("Offline: showing the last products this device saw. Labels still print.");
       }
+      await fillFromPreset();
       renderGrid();
       return;
     }
@@ -176,6 +177,28 @@
     if (fresh && preset.label) config.label = Object.assign(config.label, preset.label);
     store.set(LS_CONFIG, JSON.stringify(config));
     store.set("dl.presetV", String(v));
+  }
+
+  // Shared (Supabase) mode: the product list comes from the shared site, so the once-only preset
+  // merge doesn't run. Still show the preset's photos on tiles that have none, and its renames.
+  // Display only: nothing is written to the shared list unless someone saves Settings.
+  let presetCache;
+  async function fillFromPreset() {
+    if (presetCache === undefined) {
+      presetCache = null;
+      try {
+        const res = await fetch("preset.json", { cache: "no-store" });
+        if (res.ok && (res.headers.get("content-type") || "").includes("json")) presetCache = await res.json();
+      } catch {}
+    }
+    if (!presetCache) return;
+    const key = (n) => String(n || "").trim().toLowerCase();
+    for (const [from, to] of Object.entries(presetCache.renames || {})) {
+      const p = config.products.find((x) => key(x.name) === key(from));
+      if (p && !config.products.some((x) => key(x.name) === key(to))) p.name = to;
+    }
+    const imgs = new Map((presetCache.products || []).filter((p) => p.image).map((p) => [key(p.name), p.image]));
+    for (const p of config.products) if (!p.image && imgs.has(key(p.name))) p.image = imgs.get(key(p.name));
   }
 
   async function saveConfig(next, pin) {
