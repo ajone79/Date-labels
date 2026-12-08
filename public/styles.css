@@ -189,3 +189,10 @@ body[data-tile="s"] .tile .pic.img { padding: 4px; }
 body[data-tile="s"] .tile .meta { padding: 6px 8px; }
 body[data-tile="s"] .tile .name { font-size: 14px; }
 body[data-tile="s"] .tile .days { font-size: 11px; }
+
+/* Settings: cut and paste to move products */
+#add-product { margin-bottom: 10px; }
+.cut-bar { position: sticky; top: calc(var(--sat) + 112px); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; margin-bottom: 10px; border: 2px solid var(--accent); border-radius: 10px; background: var(--surface); }
+.cut-bar span { flex: 1 1 100%; font-weight: 600; }
+.pitem .cutbtn, .pitem .pastebtn { min-height: 40px; padding: 6px 12px; white-space: nowrap; }
+.pitem.cut { border: 2px dashed var(--accent); opacity: .75; }

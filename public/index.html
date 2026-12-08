@@ -160,9 +160,10 @@
       </nav>
       <div class="card" id="sec-products">
         <h3>Products</h3>
-        <p class="muted">Tap a product to edit it. Drag ☰ to reorder.</p>
-        <div id="product-list" class="plist"></div>
         <button id="add-product" class="primary">+ Add product</button>
+        <p class="muted">Tap a product to edit it. To move one: tap ✂ Cut, then tap Paste where it should go. Or drag ☰.</p>
+        <div id="cut-bar" class="cut-bar" hidden><span id="cut-msg"></span><button id="cut-end" type="button">Paste at end</button><button id="cut-cancel" type="button">Cancel</button></div>
+        <div id="product-list" class="plist"></div>
       </div>
 
       <div class="card" id="sec-staff">

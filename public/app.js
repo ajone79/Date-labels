@@ -1161,48 +1161,84 @@ Use null for anything you cannot read clearly. Do not guess.`;
   }
   function markDirty() { dirty = true; $("#save-status").textContent = "Unsaved changes"; }
 
+  let cutId = null;
   function renderProductList() {
+    const cut = cutId && draft.products.find((p) => p.id === cutId);
+    if (!cut) cutId = null;
+    $("#cut-bar").hidden = !cutId;
+    if (cut) $("#cut-msg").textContent = `Moving “${cut.name}”: tap Paste where it should go.`;
     $("#product-list").innerHTML = draft.products.map((p, i) => `
-      <div class="pitem" data-id="${esc(p.id)}">
+      <div class="pitem${p.id === cutId ? " cut" : ""}" data-id="${esc(p.id)}">
         <div class="thumb" style="${p.image ? `background-image:url('${p.image}')` : `background:${esc(p.color || "#64748b")}`}">${p.image ? "" : esc((p.name || "?").charAt(0).toUpperCase())}</div>
         <div class="grow"><b>${esc(p.name)}</b><div class="muted">${esc(lifeText(p.days))}</div></div>
+        ${!cutId ? `<button type="button" class="cutbtn">✂ Cut</button>`
+          : p.id === cutId ? `<span class="muted">Moving</span>`
+          : `<button type="button" class="pastebtn primary">Paste above</button>`}
         <div class="drag" aria-label="Drag to reorder">☰</div>
       </div>`).join("") || `<p class="muted">No products yet.</p>`;
   }
+  function moveCut(beforeId) {
+    const from = draft.products.findIndex((p) => p.id === cutId); if (from < 0) return;
+    const [item] = draft.products.splice(from, 1);
+    const to = beforeId ? draft.products.findIndex((p) => p.id === beforeId) : -1;
+    if (to < 0) draft.products.push(item); else draft.products.splice(to, 0, item);
+    cutId = null; markDirty(); renderProductList();
+  }
+  $("#cut-end").addEventListener("click", () => moveCut(null));
+  $("#cut-cancel").addEventListener("click", () => { cutId = null; renderProductList(); });
   $("#product-list").addEventListener("click", (e) => {
     const row = e.target.closest(".pitem"); if (!row) return;
-    const idx = draft.products.findIndex((p) => p.id === row.dataset.id);
     if (e.target.closest(".drag")) return;
+    if (e.target.closest(".cutbtn")) { cutId = row.dataset.id; renderProductList(); return; }
+    if (e.target.closest(".pastebtn")) { moveCut(row.dataset.id); return; }
+    if (cutId) return;
+    const idx = draft.products.findIndex((p) => p.id === row.dataset.id);
     openEditor(draft.products[idx]);
   });
 
   // Drag ☰ to reorder (touch and mouse). Rows swap live; order is saved into the draft on release.
+  // Holding near the top or bottom of the screen keeps scrolling the page.
   let drag = null;
+  const dragStep = () => {
+    if (!drag) return;
+    const list = $("#product-list");
+    const dy = drag.y + scrollY - drag.startY;
+    drag.row.style.transform = `translateY(${dy - drag.offset}px)`;
+    for (let guard = 0; guard < 50; guard++) {
+      const prev = drag.row.previousElementSibling, next = drag.row.nextElementSibling;
+      const r = drag.row.getBoundingClientRect(), mid = r.top + r.height / 2;
+      if (next && mid > next.getBoundingClientRect().top + next.offsetHeight / 2) {
+        const step = next.offsetHeight + 8; list.insertBefore(next, drag.row); drag.offset += step;
+      } else if (prev && mid < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
+        const step = prev.offsetHeight + 8; list.insertBefore(drag.row, prev); drag.offset -= step;
+      } else break;
+      drag.row.style.transform = `translateY(${dy - drag.offset}px)`;
+    }
+  };
+  const dragScroll = () => {
+    if (!drag) return;
+    const edge = 120, y = drag.y;
+    let v = 0;
+    if (y < edge) v = -Math.ceil((edge - y) / 6); else if (y > innerHeight - edge) v = Math.ceil((y - (innerHeight - edge)) / 6);
+    if (v) { const before = scrollY; scrollBy(0, v); if (scrollY !== before) dragStep(); }
+    drag.raf = requestAnimationFrame(dragScroll);
+  };
   $("#product-list").addEventListener("pointerdown", (e) => {
     const h = e.target.closest(".drag"); if (!h) return;
     const row = h.closest(".pitem");
     e.preventDefault(); h.setPointerCapture(e.pointerId);
-    drag = { row, handle: h, startY: e.clientY, offset: 0 };
+    drag = { row, handle: h, startY: e.clientY + scrollY, y: e.clientY, offset: 0 };
     row.classList.add("dragging");
+    drag.raf = requestAnimationFrame(dragScroll);
   });
   $("#product-list").addEventListener("pointermove", (e) => {
     if (!drag) return;
-    const list = $("#product-list");
-    let dy = e.clientY - drag.startY;
-    drag.row.style.transform = `translateY(${dy - drag.offset}px)`;
-    const prev = drag.row.previousElementSibling, next = drag.row.nextElementSibling;
-    const r = drag.row.getBoundingClientRect(), mid = r.top + r.height / 2;
-    if (next && mid > next.getBoundingClientRect().top + next.offsetHeight / 2) {
-      const step = next.offsetHeight + 8; list.insertBefore(next, drag.row); drag.offset += step;
-    } else if (prev && mid < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
-      const step = prev.offsetHeight + 8; list.insertBefore(drag.row, prev); drag.offset -= step;
-    }
-    drag.row.style.transform = `translateY(${dy - drag.offset}px)`;
-    // auto-scroll near the screen edges
-    if (e.clientY < 90) window.scrollBy(0, -12); else if (e.clientY > innerHeight - 110) window.scrollBy(0, 12);
+    drag.y = e.clientY;
+    dragStep();
   });
   const endDrag = () => {
     if (!drag) return;
+    cancelAnimationFrame(drag.raf);
     drag.row.classList.remove("dragging"); drag.row.style.transform = "";
     const ids = [...$("#product-list").querySelectorAll(".pitem")].map((r) => r.dataset.id);
     const before = draft.products.map((p) => p.id).join();
