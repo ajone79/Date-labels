@@ -144,7 +144,8 @@
   }
 
   // Preloaded products (only in builds that ship a preset.json). Adds products that aren't
-  // already on the device (matched by name), once per preset version. Never overwrites edits.
+  // already on the device (matched by name), once per preset version. Fills in missing photos
+  // and applies preset renames, but never overwrites a photo or other edits.
   async function applyPreset(fresh) {
     let preset;
     try {
@@ -154,11 +155,21 @@
     } catch { return; }
     const v = Number(preset.version) || 1;
     if (Number(store.get("dl.presetV")) >= v) return;
-    const have = new Set(config.products.map((p) => p.name.trim().toLowerCase()));
+    const key = (n) => String(n || "").trim().toLowerCase();
+    // Renames from the preset (old name -> new name), applied once, only if the new name isn't taken.
+    for (const [from, to] of Object.entries(preset.renames || {})) {
+      const p = config.products.find((x) => key(x.name) === key(from));
+      if (p && !config.products.some((x) => key(x.name) === key(to))) p.name = to;
+    }
+    const byName = new Map(config.products.map((p) => [key(p.name), p]));
+    const have = new Set(byName.keys());
     for (const p of preset.products || []) {
-      if (have.has(p.name.trim().toLowerCase())) continue;
+      const mine = byName.get(key(p.name));
+      // Existing tile with no photo gets the preset photo; anything else stays as the user left it.
+      if (mine && !mine.image && p.image) mine.image = p.image;
+      if (have.has(key(p.name))) continue;
       config.products.push({ id: uid(), name: p.name, days: Number(p.days) || 0, image: p.image || "", color: p.color || "#64748b", dateWord: p.dateWord || "opened" });
-      have.add(p.name.trim().toLowerCase());
+      have.add(key(p.name));
     }
     if (Array.isArray(preset.shelfOptions)) config.shelfOptions = [...new Set([...config.shelfOptions, ...preset.shelfOptions].map(Number))];
     if (fresh && Array.isArray(preset.staff)) config.staff = preset.staff;
