@@ -51,6 +51,8 @@ jobs:
 
       # Publish each build as a GitHub Release so Obtainium can install/update it.
       - name: Publish release
+        # Test builds from other branches only make the download, no release.
+        if: github.ref_name == 'main' || github.ref_name == 'android-apk'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
