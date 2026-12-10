@@ -1,0 +1,61 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, android-apk]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Copy web app into Android project
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APKs
+        run: |
+          cp android/app/build/outputs/apk/mine/debug/app-mine-debug.apk date-labels.apk
+          cp android/app/build/outputs/apk/blank/debug/app-blank-debug.apk date-labels-blank.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: date-labels-apk
+          path: |
+            date-labels.apk
+            date-labels-blank.apk
+          retention-days: 30
+
+      # Publish each build as a GitHub Release so Obtainium can install/update it.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" date-labels.apk date-labels-blank.apk \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Date Labels 1.0.${{ github.run_number }}" \
+            --notes "Built from ${{ github.ref_name }} @ ${GITHUB_SHA::7}"
