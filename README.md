@@ -121,6 +121,33 @@ Settings → "Quick print" skips step 2 using the last initials (only if one per
 
 Settings → tick "Share this printer". The app connects only while printing, then lets go so another tablet can use it.
 
+## Kill switch (Blank edition)
+
+The Blank app checks `kill-switch.json` on the **main** branch of this repo when it opens and when it comes back to the front. If it says `"off": true`, the app shows a thank-you message and a download button instead of the labels. No file, or `"off": false`, means it keeps working. Your own Date Labels edition never checks.
+
+Switch it off:
+1. On GitHub, open this repo, switch to the `main` branch.
+2. Add file → Create new file, name it `kill-switch.json` (or edit it if it's there).
+3. Paste this, change the wording and link, and set `"off": true`:
+```json
+{
+  "blank": {
+    "off": true,
+    "title": "Thanks for using Date Labels",
+    "message": "This free version has now ended. Please download the new version here:",
+    "linkText": "Download the new version",
+    "link": "https://ajone79.github.io/fdroid/"
+  }
+}
+```
+4. Commit changes.
+
+Switch it back on: edit the file and set `"off": false`.
+
+- Tablets pick it up the next time the app opens or comes back to the front with internet (GitHub can take up to 5 minutes to serve the new file).
+- Once switched off, the app stays off without internet until it sees `"off": false`.
+- The link must start with `https://`.
+
 ## Troubleshooting
 
 - "Connect printer" shows no printers: turn Location on, close the Phomemo/Niimbot phone app so it isn't holding the printer, turn the printer off and on.

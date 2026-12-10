@@ -211,3 +211,10 @@ body[data-tile="s"] .tile .days { font-size: 11px; }
   .exp-row.tomorrow { background: #3a2a10; color: #ffd8a0; }
 }
 @media (max-width: 520px) { .exp-row { flex-direction: column; align-items: flex-start; } }
+
+/* Kill switch screen (Blank edition, switched off from kill-switch.json) */
+#kill-screen { position: fixed; inset: 0; z-index: 1000; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px; }
+#kill-screen .kill-box { max-width: 520px; text-align: center; }
+#kill-screen h2 { font-size: 1.8rem; margin: 0 0 12px; }
+#kill-screen p { font-size: 1.2rem; margin: 0 0 24px; white-space: pre-line; }
+#kill-screen .kill-link { display: inline-block; padding: 16px 28px; font-size: 1.2rem; text-decoration: none; border-radius: 12px; }

@@ -1536,6 +1536,70 @@ Use null for anything you cannot read clearly. Do not guess.`;
   }
   document.addEventListener("visibilitychange", keepAwake);
 
+  // ---------- kill switch ----------
+  // Builds that ship an edition.json (the Blank edition) check a small file on GitHub at start
+  // and when brought back to the front. If that file says this edition is "off", the app shows
+  // a full-screen message with a download link instead of the labels. The last answer is kept
+  // on the device, so a switched-off app stays off without internet. A missing file = keep working.
+  const KILL_URL = "https://raw.githubusercontent.com/ajone79/date-labels/main/kill-switch.json";
+  const LS_KILL = "dl.kill";
+  let edition = null;
+  async function getEdition() {
+    if (edition !== null) return edition;
+    try {
+      const res = await fetch("edition.json", { cache: "no-store" });
+      edition = res.ok ? ((await res.json()).edition || "") : "";
+    } catch { edition = ""; }
+    return edition;
+  }
+  async function fetchKill() {
+    const url = KILL_URL + "?t=" + Date.now();
+    const http = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins.CapacitorHttp;
+    let status, data;
+    if (http) {
+      const res = await http.request({ url, method: "GET", connectTimeout: 10000, readTimeout: 10000 });
+      status = res.status; data = typeof res.data === "string" && res.data ? JSON.parse(res.data) : res.data;
+    } else {
+      const res = await fetch(url, { cache: "no-store" });
+      status = res.status; data = res.ok ? await res.json() : null;
+    }
+    if (status === 404) return {};          // no file yet = everything on
+    if (status < 200 || status >= 300 || !data || typeof data !== "object") throw new Error("kill " + status);
+    return data;
+  }
+  function showKill(k) {
+    let el = document.getElementById("kill-screen");
+    if (!k || !k.off) { if (el) el.remove(); return; }
+    document.querySelectorAll("dialog[open]").forEach((d) => { try { d.close(); } catch {} });
+    if (!el) { el = document.createElement("div"); el.id = "kill-screen"; document.body.appendChild(el); }
+    el.innerHTML = "";
+    const box = document.createElement("div"); box.className = "kill-box";
+    const h = document.createElement("h2"); h.textContent = k.title || "Thanks for using Date Labels";
+    const p = document.createElement("p"); p.textContent = k.message || "This version has now ended. Please download the new version here:";
+    box.append(h, p);
+    if (k.link && /^https:\/\//i.test(k.link)) {
+      const a = document.createElement("a"); a.className = "primary kill-link"; a.href = k.link;
+      a.textContent = k.linkText || "Download the new version";
+      box.append(a);
+    }
+    el.append(box);
+  }
+  async function checkKill() {
+    const ed = await getEdition();
+    if (!ed) return;
+    let saved = null;
+    try { saved = JSON.parse(store.get(LS_KILL) || "null"); } catch {}
+    if (saved) showKill(saved);
+    try {
+      const all = await fetchKill();
+      const k = all[ed] || { off: false };
+      store.set(LS_KILL, JSON.stringify(k));
+      showKill(k);
+    } catch { /* offline: keep the last answer */ }
+  }
+  checkKill();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkKill(); });
+
   load().then(async () => {
     keepAwake();
     // Android app: reconnect to the saved printer automatically.
