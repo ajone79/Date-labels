@@ -1,5 +1,6 @@
 {
  "version": 2,
+ "preorders": true,
  "shelfOptions": [
   7,
   10,

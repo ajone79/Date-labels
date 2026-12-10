@@ -431,6 +431,302 @@
     printLabels(item, getWho(), todayISO(), Number($("#fr-copies").value) || 1);
   });
 
+  // ---------- pre-order labels (Ajay's edition only: preset.json has "preorders": true) ----------
+  // Reads bookings from the Xmas Kitchen app (same Supabase project, its own pass phrase),
+  // shows today / tomorrow / the day after, and turns a booking's pre-order into labels.
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  const LS_XPASS = "dl.xmasPass";
+  // Fallback dish names and "pieces per portion" (e.g. 3 pigs in blankets), used when the
+  // kitchen app's catalogue hasn't been edited. Copied from the Xmas Kitchen app, Dec 2026.
+  const XMAS_DISHES = {"s_baked_camembert":["Baked Camembert",1],"s_chicken_skewers":["Chicken Skewers",1],"s_duck_gyozas":["Duck Gyozas",1],"s_garlic_mushrooms":["Garlic Mushrooms",1],"s_festive_cheeseboard_burger":["Festive Cheeseboard Burger",1],"s_chicken_cranberry_burger":["Chicken & Cranberry Burger",1],"s_stuffed_butternut_squash":["Stuffed Butternut Squash",1],"s_tinsel_topped_mac_n_cheese":["Tinsel Topped Mac 'n' Cheese",1],"s_festive_mac_n_cheese":["Festive Mac 'n' Cheese",1],"s_s_l_turkey_feast":["S&L Turkey Feast",1],"s_surf_turf":["Surf & Turf",1],"s_festive_salted_caramel_chocolate_brownie":["Festive Salted Caramel Chocolate Brownie",1],"s_gold_dusted_key_lime_pie":["Gold Dusted Key Lime Pie",1],"s_raspberry_white_chocolate_roulade":["Raspberry & White Chocolate Roulade",1],"s_christmas_pudding":["Christmas Pudding",1],"b_pig_in_blanket_skewer":["Pig in Blanket Skewer",1],"b_duck_gyozas":["Duck Gyozas",2],"b_corn_riblets":["Corn Riblets",2],"b_festive_plant_based_loaded_fries":["Festive Plant-Based Loaded Fries",1],"b_smoked_salmon_avocado_and_pico_de_gallo_smash":["Smoked Salmon & Avocado and Pico de Gallo Smash",1],"b_pigs_in_blankets":["Pigs in Blankets",3],"b_crispy_corn_tostadas":["Crispy Corn Tostadas",1],"b_festive_turkey_loaded_fries":["Festive Turkey Loaded Fries",1],"b_chicken_wings":["Chicken Wings",2],"b_cheeseburger_sliders":["Cheeseburger Sliders",1],"b_bravas_loaded_tater_bites":["Bravas Loaded Tater Bites",1],"b_tandoori_chicken_skewers":["Tandoori Chicken Skewers",1],"b_crispy_tofu":["Crispy Tofu",1],"b_crispy_coated_prawns":["Crispy Coated Prawns",3],"b_crispy_shredded_chicken":["Crispy Shredded Chicken",1],"b_hand_battered_fish_goujons":["Hand-Battered Fish Goujons",2],"b_halloumi_fries":["Halloumi Fries",2],"b_ib_rico_ham_croquettes":["Ibérico Ham Croquettes",2],"b_veggie_cheeseburger_sliders":["Veggie Cheeseburger Sliders",1],"b_vegan_sheese_burger_sliders":["Vegan Sheese Burger Sliders",1],"s_christmas_pudding_bites":["Christmas Pudding Bites",1],"s_warm_mini_churros":["Warm Mini Churros",2],"s_chocolate_brownie_bites":["Chocolate Brownie Bites",1]};
+  const XMAS_PCS = { b_duck_gyozas: 2, b_chicken_wings: 2, b_crispy_coated_prawns: 3, b_halloumi_fries: 2, s_warm_mini_churros: 2 };
+  const pre = { bookings: null, dishes: null, buffetMult: 1, day: 0, booking: null, lines: [], useBy: "", by: "", loading: false, error: "" };
+
+  async function getPresetFile() {
+    if (getPresetFile._p) return getPresetFile._p;
+    getPresetFile._p = (async () => {
+      try {
+        const res = await fetch("preset.json", { cache: "no-store" });
+        if (res.ok && (res.headers.get("content-type") || "").includes("json")) return await res.json();
+      } catch {}
+      return null;
+    })();
+    return getPresetFile._p;
+  }
+  getPresetFile().then((p) => { if (p && p.preorders) $("#open-pre").hidden = false; });
+
+  async function xmasList(col) {
+    const pass = store.get(LS_XPASS) || "";
+    try { return await sbRpc("xmas_list", { p: pass, c: col }); }
+    catch (e) {
+      if (/passcode|28000/i.test(e.message || "")) { const err = new Error("Wrong pass phrase"); err.badpass = true; throw err; }
+      throw e;
+    }
+  }
+  // Dish id -> {name, pcs}. Uses the kitchen app's own catalogue when it has been edited there.
+  function xmasDishTable(catDocs) {
+    const t = {};
+    for (const [id, [name, pcs]] of Object.entries(XMAS_DISHES)) t[id] = { name, pcs };
+    const c = catDocs || {};
+    const list = (k) => (c[k] && Array.isArray(c[k].list) ? c[k].list : null);
+    const dishes = list("dishes");
+    if (dishes) {
+      const prod = {}, prep = {};
+      (list("products") || []).forEach((p) => (prod[p.id] = p));
+      (list("preps") || []).forEach((p) => (prep[p.id] = p));
+      dishes.forEach((d) => {
+        let n = d.pcs > 0 ? +d.pcs : XMAS_PCS[d.id] || 0;
+        if (!n) {
+          n = (t[d.id] && t[d.id].pcs) || 1;
+          for (const [k, ref, q] of d.parts || []) {
+            const o = (k === "r" ? prep : prod)[ref];
+            if (o && !/^(g|ml|serving)$/.test(o.unit) && q >= 1 && Number.isInteger(q)) { n = q; break; }
+          }
+        }
+        t[d.id] = { name: d.name, pcs: n };
+      });
+    }
+    if (c.settings && c.settings.buffetMult > 0) pre.buffetMult = +c.settings.buffetMult;
+    return t;
+  }
+  async function preLoad() {
+    pre.loading = true; pre.error = ""; renderPre();
+    try {
+      const [bk, cat] = await Promise.all([xmasList("bookings"), xmasList("catalogue").catch(() => null)]);
+      pre.bookings = Object.entries(bk || {}).map(([id, b]) => Object.assign({ id }, b));
+      pre.dishes = xmasDishTable(cat);
+      store.set("dl.xmasCache", JSON.stringify({ at: Date.now(), bookings: pre.bookings, buffetMult: pre.buffetMult }));
+    } catch (e) {
+      if (e.badpass) { store.set(LS_XPASS, ""); pre.error = "That pass phrase didn't work. Try again."; }
+      else {
+        pre.error = `Couldn't load bookings (${e.message || e}).`;
+        const c = JSON.parse(store.get("dl.xmasCache") || "null");
+        if (c && !pre.bookings) { pre.bookings = c.bookings; pre.buffetMult = c.buffetMult || 1; pre.dishes = xmasDishTable(null); pre.error += " Showing the last list this device saw."; }
+      }
+    } finally { pre.loading = false; if (pre.booking || !preAutoOpen()) renderPre(); }
+  }
+  // Only one booking on the chosen day: go straight to it.
+  function preAutoOpen() {
+    if (pre.booking || !pre.bookings) return false;
+    const bs = preDayBookings(pre.day);
+    if (bs.length !== 1) return false;
+    openBooking(bs[0]); return true;
+  }
+  function preDayISO(n) { const d = addDays(parseISO(todayISO()), n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+  function preDayBookings(n) {
+    const D = preDayISO(n);
+    return (pre.bookings || []).filter((b) => b.date === D && b.status !== "cancelled")
+      .sort((a, b) => ((a.arrival || "99:99") + (a.name || "")).localeCompare((b.arrival || "99:99") + (b.name || "")));
+  }
+  function preMenu(b) {
+    const it = b.items || [];
+    if (it.some((x) => x.k === "buffet")) { const st = it.find((x) => x.k === "buffet"); return `Buffet ${st.n || ""}${it.some((x) => x.k === "sweet") ? " + sweet" : ""}`; }
+    if (it.some((x) => x.k === "set")) return `Set ${it.some((x) => x.course === "dessert") ? 3 : 2} course`;
+    if (it.some((x) => x.k === "alc" || x.k === "other")) return "A la carte";
+    return "No food order yet";
+  }
+  const preNum = (n) => String(+Number(n).toFixed(1));
+  // Booking -> label lines: set dishes (portions), buffet/sweet dishes (pieces), a la carte items.
+  function preLinesFor(b) {
+    const out = [], idx = {};
+    const add = (key, name, qty, note, group) => {
+      if (!idx[key]) { idx[key] = { key, name, qty: 0, note: note || "", group, on: true, copies: 1 }; out.push(idx[key]); }
+      idx[key].qty += qty;
+    };
+    const fed = (x) => (b.foodPax > 0 ? b.foodPax : x && x.sq > 1 ? x.sq : b.pax || 0);
+    const dish = (id) => (pre.dishes && pre.dishes[id]) || { name: id, pcs: 1 };
+    const order = { starter: 1, main: 2, dessert: 3 };
+    (b.items || []).filter((x) => x.k === "set").sort((a, c) => (order[a.course] || 9) - (order[c.course] || 9)).forEach((x) => {
+      const name = x.dish ? dish(x.dish).name : `${x.raw || "?"}`;
+      add("set:" + (x.dish || x.raw), name, x.qty || 1, x.course ? x.course[0].toUpperCase() + x.course.slice(1) : "", "Set menu");
+    });
+    (b.items || []).filter((x) => x.k === "buffet" || x.k === "sweet").forEach((x) => {
+      const portions = fed(x) * (x.qty || 1) * pre.buffetMult;
+      (x.dishes || []).forEach((id, i) => {
+        if (!id) { add("raw:" + (x.names && x.names[i]), (x.names && x.names[i]) || "?", portions, "not on the Xmas menu list", x.k === "buffet" ? "Buffet" : "Sweet"); return; }
+        const d = dish(id);
+        add("buf:" + id, d.name, portions * d.pcs, d.pcs > 1 ? `${preNum(portions)} guests × ${d.pcs}` : `${preNum(portions)} guests`, x.k === "buffet" ? "Buffet" : "Sweet");
+      });
+    });
+    (b.items || []).forEach((x) => {
+      if (x.k === "alc" || (x.k === "other" && !/^drink|note/i.test(x.type || ""))) add("alc:" + x.raw, String(x.raw || "").trim(), x.qty || 1, "", "A la carte");
+    });
+    out.forEach((l) => (l.qty = +l.qty.toFixed(1)));
+    return out;
+  }
+  function preBookingText(b) {
+    const d = parseISO(b.date);
+    return `${b.name || "Booking"} · ${DAYS[d.getDay()]} ${b.arrival || ""}`.trim();
+  }
+  function preItem(l) {
+    return { pre: true, name: l.name, qty: l.qty, booking: preBookingText(pre.booking), useBy: pre.useBy || pre.booking.date, days: 0 };
+  }
+  function openBooking(b) {
+    pre.booking = b; pre.lines = preLinesFor(b); pre.useBy = b.date; pre.by = getWho() || store.get(LS_INITIALS) || "";
+    renderPre();
+  }
+  function renderPre() {
+    const body = $("#pre-body");
+    $("#pre-back").hidden = !pre.booking;
+    $("#pre-refresh").hidden = !!pre.booking || !store.get(LS_XPASS);
+    if (!store.get(LS_XPASS)) {
+      $("#pre-title").textContent = "Pre-orders";
+      body.innerHTML = `<p class="muted">Enter the Xmas Kitchen pass phrase. It's saved on this device only.</p>
+        ${pre.error ? `<p class="error">${esc(pre.error)}</p>` : ""}
+        <form id="pre-pass-form" class="row"><input id="pre-pass" type="password" autocomplete="off" autocapitalize="none" placeholder="Pass phrase"><button class="primary">Open</button></form>`;
+      $("#pre-pass-form").addEventListener("submit", (e) => {
+        e.preventDefault(); const v = $("#pre-pass").value.trim(); if (!v) return;
+        store.set(LS_XPASS, v); preLoad();
+      });
+      setTimeout(() => $("#pre-pass") && $("#pre-pass").focus(), 50);
+      return;
+    }
+    if (!pre.booking) {
+      $("#pre-title").textContent = "Pre-orders";
+      const names = ["Today", "Tomorrow", "Day after"];
+      const tabs = names.map((n, i) => {
+        const d = parseISO(preDayISO(i)), cnt = pre.bookings ? preDayBookings(i).length : "";
+        return `<button type="button" class="pill${pre.day === i ? " on" : ""}" data-day="${i}">${n} <small>${DAYS[d.getDay()]} ${d.getDate()}</small>${cnt !== "" ? ` <span class="pre-cnt">${cnt}</span>` : ""}</button>`;
+      }).join("");
+      let list;
+      if (pre.loading && !pre.bookings) list = `<p class="muted">Loading bookings…</p>`;
+      else if (!pre.bookings) list = "";
+      else {
+        const bs = preDayBookings(pre.day);
+        list = bs.length ? bs.map((b) => `<button type="button" class="pre-bk" data-id="${esc(b.id)}">
+            <span class="pre-time">${esc(b.arrival || "--:--")}</span>
+            <span class="pre-bk-main"><b>${esc(b.name || "Booking")}</b><span class="muted">${esc(String(b.pax || "?"))} guests · ${esc(preMenu(b))}</span></span>
+            <span class="pre-go">›</span></button>`).join("")
+          : `<p class="muted">No bookings on this day.</p>`;
+      }
+      body.innerHTML = `<div class="pre-days">${tabs}</div>${pre.error ? `<p class="error">${esc(pre.error)}</p>` : ""}${pre.loading && pre.bookings ? `<p class="muted">Refreshing…</p>` : ""}<div class="pre-list">${list}</div>
+        <p class="muted pre-foot"><button type="button" id="pre-forget" class="linkish">Change pass phrase</button></p>`;
+      return;
+    }
+    const b = pre.booking;
+    $("#pre-title").textContent = b.name || "Booking";
+    const staff = config.staff.map((s) => `<button type="button" class="chip${s === pre.by ? " on" : ""}" data-by="${esc(s)}">${esc(s)}</button>`).join("");
+    let lastGroup = "";
+    const rows = pre.lines.map((l, i) => {
+      const head = l.group !== lastGroup ? `<h4 class="pre-group">${esc(l.group)}</h4>` : ""; lastGroup = l.group;
+      return `${head}<div class="pre-line${l.on ? "" : " off"}" data-i="${i}">
+        <input type="checkbox" data-f="on" ${l.on ? "checked" : ""} aria-label="Print this">
+        <input type="number" data-f="qty" min="0" step="any" value="${esc(l.qty)}" aria-label="Quantity">
+        <div class="pre-name"><input data-f="name" maxlength="60" value="${esc(l.name)}" aria-label="Item">${l.note ? `<small class="muted">${esc(l.note)}</small>` : ""}</div>
+        <label class="pre-copies">Labels <select data-f="copies">${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<option${n === l.copies ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+      </div>`;
+    }).join("");
+    const total = pre.lines.filter((l) => l.on && l.name.trim()).reduce((s, l) => s + l.copies, 0);
+    body.innerHTML = `<p class="muted">${esc(preBookingText(b))} · ${esc(String(b.pax || "?"))} guests · ${esc(preMenu(b))}</p>
+      ${rows || `<p class="muted">No food pre-order on this booking yet. Add lines below.</p>`}
+      <button type="button" id="pre-add" class="ghost">+ Add line</button>
+      <div class="row pre-opts">
+        <label>Use by <input type="date" id="pre-useby" value="${esc(pre.useBy)}"></label>
+      </div>
+      <label class="field-label">Made by</label>
+      <div class="chips">${staff}<input id="pre-by" maxlength="20" placeholder="Initials" value="${esc(config.staff.includes(pre.by) ? "" : pre.by)}" autocapitalize="characters" autocomplete="off"></div>
+      <div class="preview-wrap"><div id="pre-preview"></div></div>
+      <div class="actions"><span class="spacer"></span><button type="button" id="pre-print" class="primary"${total && pre.by ? "" : " disabled"}>Print ${total} label${total === 1 ? "" : "s"}</button></div>`;
+    prePreview();
+  }
+  function prePreview() {
+    const box = $("#pre-preview"); if (!box) return;
+    const l = pre.lines.find((x) => x.on && x.name.trim());
+    if (!l) { box.replaceChildren(); return; }
+    const c = drawLabel(preItem(l), pre.by || "—", todayISO(), 8, true);
+    c.className = "label-canvas"; box.replaceChildren(c);
+  }
+  function preRefreshPrintBtn() {
+    const btn = $("#pre-print"); if (!btn) return;
+    const total = pre.lines.filter((l) => l.on && l.name.trim()).reduce((s, l) => s + l.copies, 0);
+    btn.textContent = `Print ${total} label${total === 1 ? "" : "s"}`;
+    btn.disabled = !total || !pre.by;
+  }
+  $("#pre-body").addEventListener("click", (e) => {
+    const day = e.target.closest("[data-day]"); if (day) { pre.day = Number(day.dataset.day); if (!preAutoOpen()) renderPre(); return; }
+    const bk = e.target.closest(".pre-bk"); if (bk) { const b = (pre.bookings || []).find((x) => x.id === bk.dataset.id); if (b) openBooking(b); return; }
+    const by = e.target.closest("[data-by]"); if (by) { pre.by = by.dataset.by; renderPre(); return; }
+    if (e.target.id === "pre-add") { pre.lines.push({ key: "add:" + uid(), name: "", qty: 1, note: "", group: "Added", on: true, copies: 1 }); renderPre(); const ins = $$("#pre-body .pre-line input[data-f=name]"); ins[ins.length - 1].focus(); return; }
+    if (e.target.id === "pre-forget") { store.set(LS_XPASS, ""); pre.bookings = null; pre.error = ""; renderPre(); return; }
+    if (e.target.id === "pre-print") prePrintAll();
+  });
+  function preField(e) {
+    const t = e.target;
+    if (t.id === "pre-useby") { pre.useBy = t.value; prePreview(); return; }
+    if (t.id === "pre-by") { pre.by = t.value.trim().toUpperCase(); $$("#pre-body [data-by]").forEach((x) => x.classList.remove("on")); preRefreshPrintBtn(); prePreview(); return; }
+    const row = t.closest(".pre-line"); if (!row || !t.dataset.f) return;
+    const l = pre.lines[Number(row.dataset.i)];
+    if (t.dataset.f === "on") { l.on = t.checked; row.classList.toggle("off", !l.on); }
+    else if (t.dataset.f === "qty") l.qty = t.value === "" ? "" : Number(t.value);
+    else if (t.dataset.f === "name") l.name = t.value;
+    else if (t.dataset.f === "copies") l.copies = Number(t.value) || 1;
+    preRefreshPrintBtn(); prePreview();
+  }
+  $("#pre-body").addEventListener("input", preField);
+  $("#pre-body").addEventListener("change", preField);
+  async function prePrintAll() {
+    const todo = pre.lines.filter((l) => l.on && l.name.trim());
+    if (!todo.length || !pre.by) return;
+    store.set(LS_INITIALS, pre.by);
+    const btn = $("#pre-print"); if (btn) btn.disabled = true;
+    for (const l of todo) await printLabels(preItem(l), pre.by, todayISO(), l.copies);
+    preRefreshPrintBtn();
+  }
+  $("#open-pre").addEventListener("click", () => {
+    pre.booking = null; pre.error = "";
+    renderPre(); $("#pre-dialog").showModal();
+    if (store.get(LS_XPASS)) preLoad();
+  });
+  $("#pre-refresh").addEventListener("click", () => preLoad());
+  $("#pre-back").addEventListener("click", () => { pre.booking = null; renderPre(); });
+  $("#pre-close").addEventListener("click", () => $("#pre-dialog").close("cancel"));
+
+  // Pre-order label: "40 × Pigs in Blankets", booking line, made date + initials, USE BY box.
+  function drawPreLabel(p, initials, dateISO, pxPerMm, forPrinter) {
+    const L = config.label;
+    let W = Math.round(L.widthMm * pxPerMm);
+    const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
+    if (forPrinter && (L.printer === "niimbot" || L.printer === "phomemo")) W = Math.min(W, NIIMBOT_HEAD_PX);
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#000";
+    const pad = Math.round(1.5 * pxPerMm), innerW = W - pad * 2;
+    const rowSmall = Math.round(H * 0.13), rowBig = Math.round(H * 0.22);
+    const rule = Math.max(2, Math.round(0.3 * pxPerMm));
+    const yBigBase = H - pad;
+    const yMade = yBigBase - rowBig - Math.round(rowSmall * 0.35);
+    const yBook = yMade - rowSmall - Math.round(rowSmall * 0.25);
+    const nameBottom = yBook - rowSmall - Math.round(rowSmall * 0.3);
+    const title = `${p.qty !== "" && p.qty != null ? preNum(p.qty) + " × " : ""}${p.name}`;
+    let namePx = Math.round(H * 0.24), lines;
+    for (;;) {
+      ctx.font = `bold ${namePx}px Arial, Helvetica, sans-serif`;
+      lines = wrap(ctx, title, innerW);
+      const fitsW = lines.every((l) => ctx.measureText(l).width <= innerW);
+      if ((lines.length <= 2 && fitsW && lines.length * namePx * 1.05 <= nameBottom - pad + 2) || namePx <= 10) break;
+      namePx -= 1;
+    }
+    lines.slice(0, 2).forEach((l, i) => ctx.fillText(l, pad, pad + namePx * 0.88 + i * namePx * 1.05));
+    ctx.fillRect(pad, nameBottom, innerW, rule);
+    fitFont(ctx, p.booking, "bold", innerW, rowSmall, 8);
+    ctx.fillText(p.booking, pad, yBook);
+    const byTxt = initials ? `By ${initials}` : "";
+    ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`;
+    const byW = byTxt ? ctx.measureText(byTxt).width + pad : 0;
+    const made = `Made ${fmt(parseISO(dateISO), L.showDay)}`;
+    fitFont(ctx, made, "bold", innerW - byW, rowSmall, 8);
+    ctx.fillText(made, pad, yMade);
+    if (byTxt) { ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`; ctx.textAlign = "right"; ctx.fillText(byTxt, W - pad, yMade); ctx.textAlign = "left"; }
+    const boxTop = yMade + Math.round(rowSmall * 0.3);
+    ctx.fillRect(0, boxTop, W, H - boxTop);
+    ctx.fillStyle = "#fff";
+    const big = `USE BY ${fmt(parseISO(p.useBy || dateISO), L.showDay)}`;
+    fitFont(ctx, big, "bold", innerW, rowBig, 10);
+    ctx.textAlign = "center"; ctx.fillText(big, W / 2, yBigBase - Math.round(rowBig * 0.05));
+    ctx.textAlign = "left"; ctx.fillStyle = "#000";
+    return c;
+  }
+
   // ---------- scan packaging (photo -> Groq vision -> editable label) ----------
   const LS_GROQ_KEY = "dl.groqKey", LS_GROQ_MODEL = "dl.groqModel", GROQ_DEFAULT_MODEL = "qwen/qwen3.8-27b";
   const SCAN_PROMPT = `You are reading a photo of food packaging in a UK kitchen. Return ONLY a JSON object:
@@ -556,6 +852,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   function drawLabel(p, initials, dateISO, pxPerMm = NIIMBOT_PX_PER_MM, forPrinter = false) {
     if (p.free) return drawFreeLabel(p, initials, dateISO, pxPerMm, forPrinter);
     if (p.scan) return drawScanLabel(p, pxPerMm, forPrinter);
+    if (p.pre) return drawPreLabel(p, initials, dateISO, pxPerMm, forPrinter);
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
     const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
