@@ -12,38 +12,71 @@
   const LS_SETUP = "kitchen.setupDone";      // first setup finished or skipped
 
   // ---------- parts ----------
-  // To add a part later: give it page: "parts/<id>/index.html" (opens in the frame) or open(),
-  // drop "soon", and optionally settings(card) to fill its section on the Settings page.
+  // To add a part: give it page: "parts/<id>/index.html" (opens in the frame) or open(),
+  // and optionally settings(card) to fill its section on the Settings page.
+  // Icons: simple line drawings (24 × 24, stroke), one accent colour per part.
+  const ICONS = {
+    labels: '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+    preorders: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+    xmas: '<path d="M12 2 7 9h3l-4 6h4l-3 5h10l-3-5h4l-4-6h3z"/><path d="M12 20v2"/>',
+    brunch: '<path d="M8 22h8"/><path d="M12 15v7"/><path d="M5 3h14l-1.5 7.5a5.6 5.6 0 0 1-11 0z"/><path d="M6 7h12"/>',
+    specs: '<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>',
+    buffet: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h.01M12 19h.01M16 19h.01"/>',
+    tasks: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/>',
+  };
   const PARTS = [
-    { id: "labels", name: "Labels", icon: "🏷️", color: "#0f766e", open: openLabels },
-    { id: "preorders", name: "Pre-orders", icon: "📋", color: "#b45309", open: () => K.openPreorders(), settings: preorderSettings },
-    { id: "xmas", name: "Xmas sheet", icon: "🎄", color: "#be123c", page: "parts/xmas/index.html" },
-    { id: "brunch", name: "Brunch pre-orders", icon: "🥂", color: "#7c3aed", page: "parts/brunch/index.html" },
-    { id: "specs", name: "Specs", icon: "📖", color: "#1d4ed8", page: "parts/specs/index.html" },
+    { id: "labels", name: "Labels", sub: "Print date and use-by labels", color: "#0f766e", open: openLabels },
+    { id: "preorders", name: "Pre-order labels", sub: "Labels for today's bookings", color: "#b45309", open: () => K.openPreorders(), settings: preorderSettings },
+    { id: "xmas", name: "Xmas sheet", sub: "Bookings, prep and pre-orders", color: "#b91c1c", page: "parts/xmas/index.html" },
+    { id: "brunch", name: "Brunch pre-orders", sub: "Collins kitchen sheet", color: "#7c3aed", page: "parts/brunch/index.html" },
+    { id: "specs", name: "Specs", sub: "Dish specs and photos", color: "#1d4ed8", page: "parts/specs/index.html" },
     // Source not in a repo yet: opens the live site until its page is added to parts/buffet/.
-    { id: "buffet", name: "Buffet calculator", icon: "🧮", color: "#15803d", page: "https://slug26buffetcalculator.netlify.app/" },
-    { id: "tasks", name: "Daily tasks", icon: "✅", color: "#a16207", page: "parts/tasks/index.html", settings: tasksSettings },
+    { id: "buffet", name: "Buffet calculator", sub: "Quantities for buffet orders", color: "#15803d", page: "https://slug26buffetcalculator.netlify.app/" },
+    { id: "tasks", name: "Daily tasks", sub: "Defrost, prep and cleaning", color: "#a16207", page: "parts/tasks/index.html", settings: tasksSettings },
   ];
+  const svg = (id, cls) => `<svg class="${cls || ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[id] || ""}</svg>`;
 
   function hiddenTiles() { try { return JSON.parse(K.store.get(LS_HIDDEN) || "[]") || []; } catch { return []; } }
 
+  // ---------- app bar (over every screen) ----------
+  let barTitle = "Kitchen";
+  function updateBar(view) {
+    const onHub = view === "hub" || view === "setup";
+    $("#kbar").hidden = view === "setup";
+    $("#kbar-back").hidden = onHub;
+    $("#kbar-back span").textContent = view === "settings" ? "Back" : "Home";
+    $("#kbar-title").textContent = view === "hub" ? "Kitchen" : view === "settings" ? "Settings" : view === "home" ? "Labels" : barTitle;
+    $(".kbar-mark").hidden = !onHub;
+    $("#hub-settings").hidden = view === "settings";
+    const site = K.site();
+    $("#kbar-site").textContent = site || "This tablet only";
+    $("#kbar-site").classList.toggle("off", !site);
+  }
+  $("#kbar-back").addEventListener("click", () => {
+    const v = K.view();
+    if (v === "settings") { $("#close-settings").click(); return; }
+    const nav = history.state && history.state.nav;
+    if (nav === "labels" || nav === "tool") K.navPopSilently();
+    goHub();
+  });
+
   // ---------- home screen ----------
   function renderHub() {
+    const h = new Date().getHours();
+    $("#hub-greet").textContent = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+    $("#hub-date").textContent = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
     const hide = new Set(hiddenTiles());
     $("#hub-tiles").innerHTML = PARTS.filter((p) => !hide.has(p.id)).map((p) => `
-      <button class="ktile${p.soon ? " soon" : ""}" data-part="${K.esc(p.id)}" style="--c:${K.esc(p.color)}">
-        <span class="kicon" aria-hidden="true">${p.icon}</span>
-        <span class="kname">${K.esc(p.name)}</span>
-        ${p.soon ? `<span class="ksoon">Coming soon</span>` : ""}
+      <button class="ktile" data-part="${K.esc(p.id)}" style="--c:${K.esc(p.color)}">
+        <span class="ktile-icon">${svg(p.id)}</span>
+        <span class="ktile-text"><span class="ktile-name">${K.esc(p.name)}</span><span class="ktile-sub">${K.esc(p.sub)}</span></span>
+        <svg class="ktile-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
       </button>`).join("");
-    const site = K.site();
-    $("#hub-site").textContent = site ? `Site: ${site}` : "This tablet only";
     K.printerStatus();
   }
   $("#hub-tiles").addEventListener("click", (e) => {
     const b = e.target.closest(".ktile"); if (!b) return;
     const p = PARTS.find((x) => x.id === b.dataset.part); if (!p) return;
-    if (p.soon) { K.toast(`${p.name} is coming soon`); return; }
     if (!p.page) { p.open(); return; }
     if (/^https?:/.test(p.page)) { openPage(p); return; }
     // Xmas sheet and Brunch are added at build time from private repos: check this build has them.
@@ -62,17 +95,11 @@
     K.navPush("labels");
     K.show("home"); K.renderLabels();
   }
-  $("#go-home").hidden = false;
-  $("#go-home").addEventListener("click", () => {
-    if (history.state && history.state.nav === "labels") K.navPopSilently();
-    goHub();
-  });
 
   // ---------- parts that are their own page (opened in a frame) ----------
   let framePart = null;
   function openPage(p) {
-    framePart = p;
-    $("#tool-title").textContent = p.name;
+    framePart = p; barTitle = p.name;
     $("#tool-frame").src = p.page;
     K.navPush("tool");
     K.show("tool");
@@ -82,10 +109,6 @@
     framePart = null;
     $("#tool-frame").src = "about:blank";
   }
-  $("#tool-home").addEventListener("click", () => {
-    if (history.state && history.state.nav === "tool") K.navPopSilently();
-    goHub();
-  });
   // Messages from a part's page: { kitchen: "hello" } -> session; { kitchen: "print", item, copies };
   // { kitchen: "home" }. Only the frame we opened is listened to.
   window.addEventListener("message", (e) => {
@@ -115,7 +138,7 @@
     setupMsg("");
     $("#setup-site").value = K.site();
     $("#setup-pin").value = "";
-    $("#setup-skip").textContent = K.site() ? "Cancel" : "Skip: use this tablet only for now";
+    $("#setup-skip").textContent = K.site() ? "Cancel" : "Use this tablet only for now";
     K.show("setup");
   }
   async function setupDone(text) {
@@ -194,7 +217,7 @@
     $("#k-site-line").innerHTML = site ? `Signed in to site <b>${K.esc(site)}</b>. Every part uses this site code and PIN.` : "Not signed in to a site. Labels are kept on this tablet only.";
     $("#k-leave-site").hidden = !site;
     const hide = new Set(hiddenTiles());
-    $("#k-tiles").innerHTML = PARTS.map((p) => `<label class="check"><input type="checkbox" data-tile="${K.esc(p.id)}"${hide.has(p.id) ? "" : " checked"}> ${p.icon} ${K.esc(p.name)}${p.soon ? " (coming soon)" : ""}</label>`).join("");
+    $("#k-tiles").innerHTML = PARTS.map((p) => `<label class="check"><input type="checkbox" data-tile="${K.esc(p.id)}"${hide.has(p.id) ? "" : " checked"}> ${K.esc(p.name)}</label>`).join("");
   }
 
   function preorderSettings(card) {
@@ -251,11 +274,11 @@
   // Back button: Labels or a part's page goes back to the home screen.
   window.KitchenShell = {
     onBack() { const v = K.view(); if (v === "home" || v === "tool") goHub(); },
+    onShow: updateBar,
     refresh() { if (K.view() === "hub") renderHub(); },
   };
   document.body.classList.add("kitchen");
   document.title = "Kitchen";
-  $(".bar h1").textContent = "Labels";
   buildSettings();
   if (!K.site() && !K.store.get(LS_SETUP)) openSetup();
   else goHub();

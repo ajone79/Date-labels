@@ -982,7 +982,8 @@ Use null for anything you cannot read clearly. Do not guess.`;
     const known = type === "phomemo" && (NATIVE ? !!(nat.deviceId || store.get("dl.phDeviceId")) : !!ph.device);
     for (const b of document.querySelectorAll("[data-printer-btn]")) {
       b.hidden = !bluetooth;
-      b.textContent = on ? "🖨 Connected" : (sharePrinter() && known ? "🖨 Ready (shared)" : "🖨 Connect printer");
+      if (b.classList.contains("kbar-printer")) b.textContent = on ? "Printer connected" : (sharePrinter() && known ? "Printer ready" : "Connect printer");
+      else b.textContent = on ? "🖨 Connected" : (sharePrinter() && known ? "🖨 Ready (shared)" : "🖨 Connect printer");
       b.classList.toggle("on", !!on);
     }
   }
@@ -1430,6 +1431,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
     $(".bar").hidden = view !== "home";
     $("#settings").hidden = view !== "settings";
     for (const id of ["hub", "tool", "setup"]) { const el = document.getElementById(id); if (el) el.hidden = view !== id; }
+    if (window.KitchenShell && window.KitchenShell.onShow) window.KitchenShell.onShow(view);
     window.scrollTo(0, 0);
   }
   function leaveSettings() {
