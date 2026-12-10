@@ -16,12 +16,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // Two versions from the same code: "mine" (preloaded products, original app id so it
-    // updates the existing install) and "blank" (empty, installs alongside it).
+    // Three apps from the same code: "mine" (Date Labels, preloaded products, original app id),
+    // "blank" (empty, installs alongside it) and "kitchen" (the Kitchen app with every part).
     flavorDimensions += "edition"
     productFlavors {
         mine {
             dimension "edition"
+            resValue "string", "app_name", "Date Labels"
+            resValue "string", "title_activity_main", "Date Labels"
+        }
+        // The combined Kitchen app: its own app, installed alongside Date Labels.
+        kitchen {
+            dimension "edition"
+            applicationIdSuffix ".kitchen"
             resValue "string", "app_name", "Kitchen"
             resValue "string", "title_activity_main", "Kitchen"
         }

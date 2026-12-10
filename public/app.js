@@ -1871,7 +1871,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   };
 
   // ---------- kill switch ----------
-  // Builds that ship an edition.json (Blank: "blank", kitchen app: "mine") check a small file on GitHub at start
+  // Builds that ship an edition.json (Blank: "blank", Kitchen app: "kitchen") check a small file on GitHub at start
   // and when brought back to the front. If that file says this edition is "off", the app shows
   // a full-screen message with a download link instead of the labels. The last answer is kept
   // on the device, so a switched-off app stays off without internet. A missing file = keep working.

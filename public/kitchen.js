@@ -1,7 +1,7 @@
 // Kitchen app shell: home screen with a tile for each part, first setup (site code + PIN),
 // a section per part on the one Settings page, and a bridge so parts opened as their own page
-// (public/parts/<id>/index.html, inside a frame) can use the shared login and printer.
-// Only runs in Ajay's edition: edition.js (shipped only in the "mine" Android build) sets
+// (parts/<id>/index.html, shipped only in the Kitchen app build, inside a frame) can use the shared login and printer.
+// Only runs in Ajay's edition: edition.js (shipped only in the Kitchen app build) sets
 // window.KITCHEN_APP. The Blank edition and the web version stay labels-only.
 (() => {
   "use strict";

@@ -51,6 +51,7 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/mine/debug/app-mine-debug.apk date-labels.apk
           cp android/app/build/outputs/apk/blank/debug/app-blank-debug.apk date-labels-blank.apk
+          cp android/app/build/outputs/apk/kitchen/debug/app-kitchen-debug.apk kitchen.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -58,6 +59,7 @@ jobs:
           path: |
             date-labels.apk
             date-labels-blank.apk
+            kitchen.apk
           retention-days: 30
 
       # Publish each build as a GitHub Release so Obtainium can install/update it.
@@ -67,7 +69,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" date-labels.apk date-labels-blank.apk \
+          gh release create "v1.0.${{ github.run_number }}" date-labels.apk date-labels-blank.apk kitchen.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "Date Labels 1.0.${{ github.run_number }}" \
