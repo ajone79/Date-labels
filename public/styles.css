@@ -95,6 +95,12 @@ dialog h2 { margin: 0 0 4px; }
 .img-row > div:last-child { display: flex; flex-direction: column; gap: 8px; }
 .savebar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 14px; padding: 12px 16px; background: var(--surface); border-top: 1px solid var(--line); }
 
+/* Kill switch screen (Blank edition, switched off from kill-switch.json) */
+#kill-screen { position: fixed; inset: 0; z-index: 1000; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px; }
+#kill-screen .kill-box { max-width: 520px; text-align: center; }
+#kill-screen h2 { font-size: 1.8rem; margin: 0 0 12px; }
+#kill-screen p { font-size: 1.2rem; margin: 0 0 24px; white-space: pre-line; }
+#kill-screen .kill-link { display: inline-block; padding: 16px 28px; font-size: 1.2rem; text-decoration: none; border-radius: 12px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 12px 18px; border-radius: 10px; z-index: 50; }
 
 /* ---------- The label itself ---------- */
