@@ -273,6 +273,17 @@ body.kitchen .settings-head #close-settings, body.kitchen .settings-head h2 { di
 
 /* Home screen */
 #hub { padding: 28px calc(24px + var(--sar)) 40px calc(24px + var(--sal)); max-width: 1280px; margin: 0 auto; }
+.hub-hero {
+  position: relative; display: flex; align-items: center; min-height: 190px; margin-bottom: 22px; padding: 28px 32px;
+  border-radius: 20px; overflow: hidden; background: linear-gradient(120deg, #f7f1e8 0%, #f3e9da 55%, #efe2cf 100%); color: #1f2937;
+}
+.hub-hero .hub-hello { position: relative; z-index: 1; margin: 0; }
+.hub-hero .hub-hello p { color: #6b5b45; }
+.hub-plates { position: absolute; right: -10px; top: 0; bottom: 0; display: flex; align-items: center; }
+.hub-plates img { height: 170px; width: auto; margin-left: -46px; mix-blend-mode: multiply; filter: saturate(1.05); }
+.hub-plates img:nth-child(odd) { height: 150px; }
+@media (max-width: 900px) { .hub-plates img:nth-child(n+3) { display: none; } }
+@media (max-width: 600px) { .hub-plates { opacity: .35; } }
 .hub-hello { margin-bottom: 22px; }
 .hub-hello h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
 .hub-hello p { margin: 4px 0 0; color: var(--muted); font-size: 17px; }
@@ -303,8 +314,8 @@ body.kitchen .settings-head #close-settings, body.kitchen .settings-head h2 { di
 .linkish { border: none; background: transparent; color: var(--muted); text-decoration: underline; padding: 6px 0; min-height: 0; }
 
 /* Part pages */
-#tool { padding: 0; }
-#tool-frame { display: block; width: 100%; height: calc(100vh - var(--k-bar-h) - var(--sat) - var(--sab)); border: none; background: #fff; }
+#tool { position: fixed; left: 0; right: 0; top: calc(var(--sat) + var(--k-bar-h)); bottom: 0; padding: 0 var(--sar) var(--sab) var(--sal); background: #fff; }
+#tool-frame { display: block; width: 100%; height: 100%; border: none; background: #fff; }
 .sgroup { margin: 22px 4px 10px; font-size: 20px; }
 .ktoggles .check { margin: 6px 0; }
 @media (prefers-color-scheme: dark) {

@@ -1112,6 +1112,11 @@ Use null for anything you cannot read clearly. Do not guess.`;
   // ---------- Android app (Capacitor): native Bluetooth instead of Web Bluetooth ----------
   const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   const BLE = NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins.BluetoothLe : null;
+  // Date Labels apps keep the system back key as it always was (closes the app). The Kitchen app
+  // handles it itself in kitchen.js.
+  if (NATIVE && !window.KITCHEN_APP && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+    try { window.Capacitor.Plugins.App.toggleBackButtonHandler({ enabled: false }); } catch {}
+  }
   const nat = { ready: false, deviceId: null, svc: null, chr: null, wnr: false, mtu: 23, connected: false, listening: null, timer: null };
   function uuid128(x) { return typeof x === "number" ? `0000${x.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : x; }
   function toHex(bytes) { let h = ""; for (const b of bytes) h += (b < 16 ? "0" : "") + b.toString(16); return h; }

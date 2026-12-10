@@ -3,11 +3,12 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@netlify/blobs": "^8.1.0",
-    "@netlify/functions": "^3.0.0",
-    "@capacitor/core": "8.6.0",
+    "@capacitor-community/bluetooth-le": "8.3.0",
     "@capacitor/android": "8.6.0",
-    "@capacitor-community/bluetooth-le": "8.3.0"
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.0",
+    "@netlify/blobs": "^8.1.0",
+    "@netlify/functions": "^3.0.0"
   },
   "scripts": {
     "android:sync": "cap sync android"

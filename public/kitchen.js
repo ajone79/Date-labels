@@ -270,6 +270,19 @@
     });
   }
 
+  // ---------- Android back key: go back a step, never close the app ----------
+  const AppPlugin = K.native && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  function backStep() {
+    const open = [...document.querySelectorAll("dialog[open]")].pop();
+    if (open) { open.close("cancel"); return; }
+    const v = K.view();
+    if (v === "settings") { $("#close-settings").click(); return; }
+    if (v === "home" || v === "tool") { $("#kbar-back").click(); return; }
+    if (v === "setup" && K.site()) { goHub(); return; }
+    if (AppPlugin) AppPlugin.minimizeApp();   // home screen: tuck the app away instead of closing it
+  }
+  if (AppPlugin) AppPlugin.addListener("backButton", backStep);
+
   // ---------- start ----------
   // Back button: Labels or a part's page goes back to the home screen.
   window.KitchenShell = {
@@ -278,6 +291,7 @@
     refresh() { if (K.view() === "hub") renderHub(); },
   };
   document.body.classList.add("kitchen");
+  document.querySelectorAll(".hub-plates img[data-src]").forEach((im) => { im.onerror = () => im.remove(); im.src = im.dataset.src; });
   document.title = "Kitchen";
   buildSettings();
   if (!K.site() && !K.store.get(LS_SETUP)) openSetup();
