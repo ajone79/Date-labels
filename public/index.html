@@ -13,10 +13,46 @@
 </head>
 <body>
 <div id="app">
+  <!-- Kitchen app only (kitchen.js): home screen, first setup, parts opened as their own page -->
+  <main id="hub" hidden>
+    <div class="hub-head">
+      <h1>Kitchen</h1>
+      <span id="hub-site" class="muted"></span>
+      <span class="spacer"></span>
+      <button id="hub-printer" class="ghost" data-printer-btn hidden>🖨 Connect printer</button>
+      <button id="hub-settings" class="ghost">⚙︎ Settings</button>
+    </div>
+    <div id="hub-tiles" class="hub-tiles"></div>
+  </main>
+
+  <section id="setup" hidden>
+    <div class="card setup-card">
+      <h2>Set up this tablet</h2>
+      <p class="muted">Enter your site code and PIN. Every part of the app uses them.</p>
+      <label>Site code <input id="setup-site" autocomplete="off" autocapitalize="none" placeholder="e.g. my-kitchen-7x2"></label>
+      <label>PIN <input id="setup-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="4+ digits"></label>
+      <p id="setup-msg" class="error" hidden></p>
+      <div class="row">
+        <button type="button" id="setup-join" class="primary">Sign in</button>
+        <button type="button" id="setup-create" class="ghost">Create a new site</button>
+      </div>
+      <button type="button" id="setup-skip" class="ghost linkish">Skip: use this tablet only for now</button>
+    </div>
+  </section>
+
+  <section id="tool" hidden>
+    <div class="tool-head">
+      <button id="tool-home" class="ghost">⌂ Home</button>
+      <h2 id="tool-title"></h2>
+    </div>
+    <iframe id="tool-frame" title="Kitchen tool" src="about:blank"></iframe>
+  </section>
+
   <header class="bar">
+    <button id="go-home" class="ghost" hidden>⌂ Home</button>
     <h1>Date Labels</h1>
     <input id="search" type="search" placeholder="Search products" autocomplete="off">
-    <button id="printer-btn" class="ghost" hidden>🖨 Connect printer</button>
+    <button id="printer-btn" class="ghost" data-printer-btn hidden>🖨 Connect printer</button>
     <button id="open-scan" class="ghost">📷 Scan</button>
     <input id="scan-file" type="file" accept="image/*" capture="environment" hidden>
     <button id="open-free" class="ghost">✎ Free label</button>
@@ -319,6 +355,8 @@
 <div id="print-area" aria-hidden="true"></div>
 
 <script src="https://unpkg.com/@mmote/niimbluelib@0.49.1/dist/umd/niimbluelib.min.js"></script>
+<script src="edition.js"></script>
 <script src="app.js"></script>
+<script src="kitchen.js"></script>
 </body>
 </html>

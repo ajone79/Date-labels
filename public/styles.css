@@ -235,3 +235,31 @@ body[data-tile="s"] .tile .days { font-size: 11px; }
 .linkish { background: none; border: none; padding: 0; min-height: 0; color: var(--muted); text-decoration: underline; font-size: 14px; }
 .pre-foot { margin-top: 16px; }
 .pre-head .spacer { flex: 1; }
+
+/* ---------- Kitchen app (mine edition only): home screen, setup, part pages ---------- */
+.hub-head, .tool-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.hub-head h1 { margin: 0; font-size: 26px; }
+.hub-head .spacer { flex: 1; }
+#hub-printer.on { border-color: var(--accent); color: var(--accent); }
+.hub-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.ktile {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  min-height: 170px; padding: 20px; border: none; border-radius: var(--radius); background: var(--c); color: #fff;
+  text-align: center; -webkit-user-select: none; user-select: none; transition: transform .08s ease;
+}
+.ktile:active { transform: scale(.97); }
+.ktile .kicon { font-size: 56px; line-height: 1; }
+.ktile .kname { font-size: 24px; font-weight: 700; line-height: 1.2; }
+.ktile.soon { opacity: .45; }
+.ktile .ksoon { font-size: 13px; font-weight: 600; background: rgba(0,0,0,.25); padding: 2px 8px; border-radius: 999px; }
+#setup { padding: 24px 16px; display: flex; justify-content: center; }
+#setup:not([hidden]) { display: flex; }
+.setup-card { width: min(520px, 100%); }
+.setup-card h2 { margin: 0 0 4px; }
+.linkish { border: none; color: var(--muted); text-decoration: underline; margin-top: 8px; padding-left: 0; }
+#tool { padding: 12px 16px 0; }
+.tool-head { margin-bottom: 8px; }
+.tool-head h2 { margin: 0; font-size: 20px; }
+#tool-frame { width: 100%; height: calc(100vh - 80px - var(--sat) - var(--sab)); border: none; background: var(--surface); border-radius: var(--radius); }
+.sgroup { margin: 22px 4px 10px; font-size: 20px; }
+.ktoggles .check { margin: 6px 0; }

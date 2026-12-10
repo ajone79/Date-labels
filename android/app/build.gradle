@@ -22,8 +22,8 @@ android {
     productFlavors {
         mine {
             dimension "edition"
-            resValue "string", "app_name", "Date Labels"
-            resValue "string", "title_activity_main", "Date Labels"
+            resValue "string", "app_name", "Kitchen"
+            resValue "string", "title_activity_main", "Kitchen"
         }
         blank {
             dimension "edition"
