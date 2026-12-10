@@ -433,14 +433,17 @@
 
   // ---------- pre-order labels (Ajay's edition only: preset.json has "preorders": true) ----------
   // Reads bookings from the Xmas Kitchen app (same Supabase project, its own pass phrase),
-  // shows today / tomorrow / the day after, and turns a booking's pre-order into labels.
+  // shows today / tomorrow / the day after. In a booking: tap a dish = 1 label for the whole
+  // bulk-prepped amount; long-press = its components, tap one to print that.
   const $$ = (s) => [...document.querySelectorAll(s)];
   const LS_XPASS = "dl.xmasPass";
-  // Fallback dish names and "pieces per portion" (e.g. 3 pigs in blankets), used when the
-  // kitchen app's catalogue hasn't been edited. Copied from the Xmas Kitchen app, Dec 2026.
-  const XMAS_DISHES = {"s_baked_camembert":["Baked Camembert",1],"s_chicken_skewers":["Chicken Skewers",1],"s_duck_gyozas":["Duck Gyozas",1],"s_garlic_mushrooms":["Garlic Mushrooms",1],"s_festive_cheeseboard_burger":["Festive Cheeseboard Burger",1],"s_chicken_cranberry_burger":["Chicken & Cranberry Burger",1],"s_stuffed_butternut_squash":["Stuffed Butternut Squash",1],"s_tinsel_topped_mac_n_cheese":["Tinsel Topped Mac 'n' Cheese",1],"s_festive_mac_n_cheese":["Festive Mac 'n' Cheese",1],"s_s_l_turkey_feast":["S&L Turkey Feast",1],"s_surf_turf":["Surf & Turf",1],"s_festive_salted_caramel_chocolate_brownie":["Festive Salted Caramel Chocolate Brownie",1],"s_gold_dusted_key_lime_pie":["Gold Dusted Key Lime Pie",1],"s_raspberry_white_chocolate_roulade":["Raspberry & White Chocolate Roulade",1],"s_christmas_pudding":["Christmas Pudding",1],"b_pig_in_blanket_skewer":["Pig in Blanket Skewer",1],"b_duck_gyozas":["Duck Gyozas",2],"b_corn_riblets":["Corn Riblets",2],"b_festive_plant_based_loaded_fries":["Festive Plant-Based Loaded Fries",1],"b_smoked_salmon_avocado_and_pico_de_gallo_smash":["Smoked Salmon & Avocado and Pico de Gallo Smash",1],"b_pigs_in_blankets":["Pigs in Blankets",3],"b_crispy_corn_tostadas":["Crispy Corn Tostadas",1],"b_festive_turkey_loaded_fries":["Festive Turkey Loaded Fries",1],"b_chicken_wings":["Chicken Wings",2],"b_cheeseburger_sliders":["Cheeseburger Sliders",1],"b_bravas_loaded_tater_bites":["Bravas Loaded Tater Bites",1],"b_tandoori_chicken_skewers":["Tandoori Chicken Skewers",1],"b_crispy_tofu":["Crispy Tofu",1],"b_crispy_coated_prawns":["Crispy Coated Prawns",3],"b_crispy_shredded_chicken":["Crispy Shredded Chicken",1],"b_hand_battered_fish_goujons":["Hand-Battered Fish Goujons",2],"b_halloumi_fries":["Halloumi Fries",2],"b_ib_rico_ham_croquettes":["Ibérico Ham Croquettes",2],"b_veggie_cheeseburger_sliders":["Veggie Cheeseburger Sliders",1],"b_vegan_sheese_burger_sliders":["Vegan Sheese Burger Sliders",1],"s_christmas_pudding_bites":["Christmas Pudding Bites",1],"s_warm_mini_churros":["Warm Mini Churros",2],"s_chocolate_brownie_bites":["Chocolate Brownie Bites",1]};
+  // Fallback catalogue (dish parts, product/prep names + units), used when the kitchen app's
+  // catalogue hasn't been edited there. Copied from the Xmas Kitchen app, Dec 2026.
+  const XMAS_CAT = {"dishes":[{"id":"s_baked_camembert","name":"Baked Camembert","parts":[["r","camembert",1],["p","cranberry_sauce",40],["r","focaccia_croutes",1]]},{"id":"s_chicken_skewers","name":"Chicken Skewers","parts":[["r","chicken_skewer",2],["p","garlic_parsley_spread_st",15],["r","garlic_crumb",1],["p","grated_hard_cheese_tbc",10],["p","bb_fancy_lettuce_roquette_rocket_baby_leaf",10]]},{"id":"s_duck_gyozas","name":"Duck Gyozas","parts":[["p","iqf_duck_gyoza_with_hoisin_sauce",125],["p","lion_vegan_mayo",20],["p","lee_kum_kee_hoisin_sauce",20],["r","cucumber_ribbons",10],["r","spring_onion_curls",2]]},{"id":"s_garlic_mushrooms","name":"Garlic Mushrooms","parts":[["r","garlic_mushrooms",1],["r","focaccia_croutes",1.3333]]},{"id":"s_festive_cheeseboard_burger","name":"Festive Cheeseboard Burger","parts":[["p","craft_burger_buns",1],["p","beef_burger_95_110g",2],["p","monterey_jack_cheese_slices",20],["r","brie_portions",20],["r","stilton_wedges",20],["p","shaws_fig_and_honey_chutney",30],["p","baconaisse_sce",40],["r","miso_mayo",20],["r","burger_mix",10],["r","iceberg",20],["p","aviko_skin_on_fries",200]]},{"id":"s_chicken_cranberry_burger","name":"Chicken & Cranberry Burger","parts":[["p","craft_burger_buns",1],["p","baconaisse_sce",20],["r","red_cabbage",1],["p","crispy_coated_chicken_fillet",110],["r","turkey_sliced",30],["r","pigs_blankets",2],["p","aunt_bessie_s_stuffing_balls",1],["p","cranberry_sauce",30],["r","plain_gravy",40],["p","aviko_skin_on_fries",200]]},{"id":"s_stuffed_butternut_squash","name":"Stuffed Butternut Squash","parts":[["p","stuffed_butternut_with_peppers_basil_breadcrumbs",1],["p","coated_roast_pots",200],["r","tenderstem",50],["r","red_cabbage",0.5],["p","cranberry_sauce",40],["r","plain_gravy",100]]},{"id":"s_tinsel_topped_mac_n_cheese","name":"Tinsel Topped Mac 'n' Cheese","parts":[["r","monterey_mac",1],["r","brie_portions",30],["p","la_vie_pre_cooked_vegan_bacon",25],["p","cranberry_sauce",20],["r","side_salad",1]]},{"id":"s_festive_mac_n_cheese","name":"Festive Mac 'n' Cheese","parts":[["r","monterey_mac",1],["r","brie_portions",20],["p","aunt_bessie_s_stuffing_balls",1],["r","pigs_blankets",3],["p","cranberry_sauce",20],["r","side_salad",1]]},{"id":"s_s_l_turkey_feast","name":"S&L Turkey Feast","parts":[["r","turkey_sliced",200],["p","aunt_bessie_s_stuffing_balls",1],["r","pigs_blankets",3],["p","coated_roast_pots",200],["r","tenderstem",50],["p","honey_roast_parsnips",50],["r","red_cabbage",0.5],["r","plain_gravy",100],["p","cranberry_sauce",40]]},{"id":"s_surf_turf","name":"Surf & Turf","parts":[["p","8oz_beef_sirloin_steak_5x4x227g",1],["p","crispy_crumb_prawns",75],["p","aviko_skin_on_fries",200],["r","bearnaise",1],["p","choice_peas",100],["p","semi_dried_rustic_tomatoes",40],["p","shaws_caramelised_red_onion_chutney",40]]},{"id":"s_festive_salted_caramel_chocolate_brownie","name":"Festive Salted Caramel Chocolate Brownie","parts":[["p","gf_vgn_slt_brownie_oats",1],["p","belgian_choc_sauce",10],["p","swedish_dairy_free_vegan_ice_cream",100],["p","freeze_dried_raspberry_pieces",3]]},{"id":"s_gold_dusted_key_lime_pie","name":"Gold Dusted Key Lime Pie","parts":[["p","gf_vgn_key_lime_dessert_oats",1],["p","gingerbread_syrup",15],["p","freeze_dried_raspberry_pieces",3]]},{"id":"s_raspberry_white_chocolate_roulade","name":"Raspberry & White Chocolate Roulade","parts":[["p","raspberry_white_chocolate_roulade",1],["p","ott_white_choc_sauce",20],["p","prosecco_sorbet_tbc",100]]},{"id":"s_christmas_pudding","name":"Christmas Pudding","parts":[["p","mw_xmas_pudding_bd",150],["p","double_cream",50],["p","monin_amaretto_syrup_for_food_allergen",15]]},{"id":"b_pig_in_blanket_skewer","name":"Pig in Blanket Skewer","parts":[["r","pigs_blankets",1],["r","brie_portions",10],["p","cranberry_sauce",5]]},{"id":"b_duck_gyozas","name":"Duck Gyozas","parts":[["p","iqf_duck_gyoza_with_hoisin_sauce",50],["p","lee_kum_kee_hoisin_sauce",10]]},{"id":"b_corn_riblets","name":"Corn Riblets","parts":[["p","corn_riblets_tbc_new_2026",2],["p","new_garlic_and_herb_sauce",20]]},{"id":"b_festive_plant_based_loaded_fries","name":"Festive Plant-Based Loaded Fries","parts":[["p","aviko_skin_on_fries",100],["p","this_isn_t_plant_based_sausages",30],["p","la_vie_pre_cooked_vegan_bacon",12.5],["p","aunt_bessie_s_stuffing_balls",0.25],["r","plain_gravy",25],["p","cranberry_sauce",10]]},{"id":"b_smoked_salmon_avocado_and_pico_de_gallo_smash","name":"Smoked Salmon & Avocado and Pico de Gallo Smash","parts":[["r","focaccia_croutes",1],["r","avo_smash",15],["p","smoked_d_cut_salmon",15]]},{"id":"b_pigs_in_blankets","name":"Pigs in Blankets","parts":[["r","pigs_blankets",3],["r","spiced_bbq_cran",15]]},{"id":"b_crispy_corn_tostadas","name":"Crispy Corn Tostadas","parts":[["p","soft_corn_tortillas_tbc",1],["r","pulled_turkey",25],["r","pickled_slaw",20],["p","new_garlic_and_herb_sauce",5],["r","spring_onion_curls",1]]},{"id":"b_festive_turkey_loaded_fries","name":"Festive Turkey Loaded Fries","parts":[["p","aviko_skin_on_fries",100],["r","turkey_sliced",12.5],["p","smoked_streaky_bacon_2_5mm",20],["p","aunt_bessie_s_stuffing_balls",0.25],["r","plain_gravy",25],["p","cranberry_sauce",10]]},{"id":"b_chicken_wings","name":"Chicken Wings","parts":[["p","new_chicken_wings",80],["p","sticky_bbq_sauce",10]]},{"id":"b_cheeseburger_sliders","name":"Cheeseburger Sliders","parts":[["p","mini_lindseed_bun",1],["r","miso_mayo",5],["r","iceberg",10],["p","beef_burger_95_110g",0.5],["p","monterey_jack_cheese_slices",10],["p","sticky_bbq_sauce",5]]},{"id":"b_bravas_loaded_tater_bites","name":"Bravas Loaded Tater Bites","parts":[["p","tater_bites",100],["p","lion_peri_peri_sce",10],["p","new_garlic_and_herb_sauce",10]]},{"id":"b_tandoori_chicken_skewers","name":"Tandoori Chicken Skewers","parts":[["p","tandoori_chicken_skewer_tbc",1],["r","mango_slaw",10],["r","curried_mayo",10]]},{"id":"b_crispy_tofu","name":"Crispy Tofu","parts":[["r","fried_tofu",50],["p","gf_batter_mix",10],["p","sweet_chilli_sauce",15],["r","cucumber_ribbons",5],["p","bb_red_chillis",5]]},{"id":"b_crispy_coated_prawns","name":"Crispy Coated Prawns","parts":[["p","crispy_crumb_prawns",75],["p","peppadew_piquante_sauce",20],["p","lemon_loose_1_x_40_food_allergen",15]]},{"id":"b_crispy_shredded_chicken","name":"Crispy Shredded Chicken","parts":[["p","new_shredded_chicken",62.5],["p","sweet_chilli_sauce",25],["r","cucumber_ribbons",5],["r","spring_onion_curls",2],["p","salt_pepper_seasoning_mix",1]]},{"id":"b_hand_battered_fish_goujons","name":"Hand-Battered Fish Goujons","parts":[["r","fish_goujons",2],["p","gf_batter_mix",15],["r","tartare",10]]},{"id":"b_halloumi_fries","name":"Halloumi Fries","parts":[["p","mc_cain_halloumi_fries",50],["p","sticky_bbq_sauce",10]]},{"id":"b_ib_rico_ham_croquettes","name":"Ibérico Ham Croquettes","parts":[["p","croquettes_iberico_ham",2],["p","baconaisse_sce",10]]},{"id":"b_veggie_cheeseburger_sliders","name":"Veggie Cheeseburger Sliders","parts":[["p","mini_lindseed_bun",1],["r","miso_mayo",5],["r","iceberg",10],["p","this_isn_t_beef_burger",57],["p","monterey_jack_cheese_slices",10],["p","chilli_jam",10]]},{"id":"b_vegan_sheese_burger_sliders","name":"Vegan Sheese Burger Sliders","parts":[["p","mini_lindseed_bun",1],["r","miso_mayo",5],["r","iceberg",10],["p","this_isn_t_beef_burger",57],["p","sheese_vegan_grated_cheddar_style_cheese",10],["p","chilli_jam",10]]},{"id":"s_christmas_pudding_bites","name":"Christmas Pudding Bites","parts":[["p","mw_xmas_pudding_bd",75],["p","double_cream",25],["p","monin_amaretto_syrup_for_food_allergen",7.5]]},{"id":"s_warm_mini_churros","name":"Warm Mini Churros","parts":[["p","caramel_filled_churros",50]]},{"id":"s_chocolate_brownie_bites","name":"Chocolate Brownie Bites","parts":[["p","gf_vgn_slt_brownie_oats",0.5],["p","belgian_choc_sauce",5],["p","freeze_dried_raspberry_pieces",3]]}],"products":{"cranberry_sauce":["Cranberry Sauce","g"],"garlic_parsley_spread_st":["Garlic & Parsley Spread (ST)","g"],"grated_hard_cheese_tbc":["Grated Hard Cheese (TBC)","g"],"bb_fancy_lettuce_roquette_rocket_baby_leaf":["BB - Fancy Lettuce Roquette Rocket Baby Leaf","g"],"iqf_duck_gyoza_with_hoisin_sauce":["IQF Duck Gyoza With Hoisin Sauce","g"],"lion_vegan_mayo":["Lion Vegan Mayo","ml"],"lee_kum_kee_hoisin_sauce":["Lee Kum Kee Hoisin Sauce","g"],"craft_burger_buns":["Craft Burger Buns","ea"],"beef_burger_95_110g":["Beef Burger 95% 110g","ea"],"monterey_jack_cheese_slices":["Monterey Jack Cheese Slices","g"],"shaws_fig_and_honey_chutney":["Shaws Fig And Honey Chutney","g"],"baconaisse_sce":["Baconaisse Sauce","ml"],"aviko_skin_on_fries":["Aviko Skin on Fries","g"],"crispy_coated_chicken_fillet":["Crispy Coated Chicken Fillet","g"],"aunt_bessie_s_stuffing_balls":["Aunt Bessie's Stuffing Balls","ea"],"stuffed_butternut_with_peppers_basil_breadcrumbs":["Stuffed Butternut With Peppers Basil & Breadcrumbs","ea"],"coated_roast_pots":["Coated Roast Potatoes","g"],"la_vie_pre_cooked_vegan_bacon":["La Vie Pre Cooked Vegan Bacon","g"],"honey_roast_parsnips":["Honey Roast Parsnips","g"],"8oz_beef_sirloin_steak_5x4x227g":["8OZ BEEF SIRLOIN STEAK 5X4X227g","ea"],"crispy_crumb_prawns":["Crispy Crumb Prawns","g"],"choice_peas":["Choice Peas","g"],"semi_dried_rustic_tomatoes":["Semi Dried Rustic Tomatoes","g"],"shaws_caramelised_red_onion_chutney":["Shaws Caramelised Red Onion Chutney","g"],"gf_vgn_slt_brownie_oats":["GF/VGN Salted Brownie (OATS)","ea"],"belgian_choc_sauce":["Belgian Choc Sauce","g"],"swedish_dairy_free_vegan_ice_cream":["Swedish Dairy Free Vegan Ice Cream","ml"],"freeze_dried_raspberry_pieces":["Freeze Dried Raspberry Pieces","g"],"gf_vgn_key_lime_dessert_oats":["GF/VGN Key Lime Dessert (OATS)","ea"],"gingerbread_syrup":["Gingerbread Syrup","ml"],"raspberry_white_chocolate_roulade":["Raspberry & White Chocolate Roulade","ea"],"ott_white_choc_sauce":["OTT White Choc Sauce","g"],"prosecco_sorbet_tbc":["Prosecco Sorbet (TBC)","ml"],"mw_xmas_pudding_bd":["MW Xmas Pudding (BD)","g"],"double_cream":["Double Cream","ml"],"monin_amaretto_syrup_for_food_allergen":["Monin Amaretto Syrup (food allergen)","ml"],"corn_riblets_tbc_new_2026":["Corn Riblets (TBC - new 2026)","ea"],"new_garlic_and_herb_sauce":["New Garlic and Herb Sauce","g"],"this_isn_t_plant_based_sausages":["This Isn't Plant Based Sausages","g"],"smoked_d_cut_salmon":["Smoked D Cut Salmon","g"],"soft_corn_tortillas_tbc":["Soft Corn Tortillas (TBC)","ea"],"smoked_streaky_bacon_2_5mm":["Smoked Streaky Bacon 2.5mm","g"],"new_chicken_wings":["New Chicken Wings","g"],"sticky_bbq_sauce":["Sticky Bbq Sauce","ml"],"mini_lindseed_bun":["Mini Lindseed Bun","ea"],"tater_bites":["Tater Bites","g"],"lion_peri_peri_sce":["Lion Peri Peri Sauce","ml"],"tandoori_chicken_skewer_tbc":["Tandoori Chicken Skewer (TBC)","ea"],"gf_batter_mix":["GF Batter Mix","g"],"sweet_chilli_sauce":["Sweet Chilli Sauce","ml"],"bb_red_chillis":["BB - Red Chillis","g"],"peppadew_piquante_sauce":["Peppadew Piquante Sauce","ml"],"lemon_loose_1_x_40_food_allergen":["LEMON LOOSE 1 x 40 (FOOD ALLERGEN)","g"],"new_shredded_chicken":["New Shredded Chicken","g"],"salt_pepper_seasoning_mix":["Salt+pepper Seasoning Mix","g"],"mc_cain_halloumi_fries":["McCain Halloumi Fries","g"],"croquettes_iberico_ham":["Croquettes Iberico Ham","ea"],"this_isn_t_beef_burger":["This Isn't Beef Burger","g"],"chilli_jam":["Chilli Jam","g"],"sheese_vegan_grated_cheddar_style_cheese":["Sheese Vegan Grated Cheddar Style Cheese","g"],"caramel_filled_churros":["Caramel Filled Churros","g"]},"preps":{"camembert":["Rosemary & garlic camembert (1 petit camembert)","serving"],"focaccia_croutes":["Focaccia croutes (3 slices)","serving"],"chicken_skewer":["Chicken skewer (1/3 breast)","serving"],"garlic_crumb":["Garlic breadcrumbs","serving"],"cucumber_ribbons":["Cucumber ribbons","g"],"spring_onion_curls":["Spring onion curls","g"],"garlic_mushrooms":["Garlic mushrooms (200g serving)","serving"],"brie_portions":["Brie portions","g"],"stilton_wedges":["Blue Stilton wedges (20g)","g"],"miso_mayo":["Miso mayo","g"],"burger_mix":["Onion & gherkin burger mix","g"],"iceberg":["Iceberg lettuce (washed leaves)","g"],"red_cabbage":["Braised red cabbage & apple (100g pots)","serving"],"turkey_sliced":["Cooked turkey - defrost, slice & portion","g"],"pigs_blankets":["Pigs in blankets (roast & cool)","pig"],"plain_gravy":["Plain gravy","g"],"tenderstem":["Tenderstem broccoli - blanch","g"],"monterey_mac":["Monterey mac cheese portion","serving"],"side_salad":["Side salad (spinach, rocket, cucumber, pico)","serving"],"bearnaise":["Bearnaise tarragon sauce","serving"],"avo_smash":["Avocado & pico de gallo smash","g"],"spiced_bbq_cran":["Spiced BBQ cranberry sauce","g"],"pulled_turkey":["Smoky spiced pulled turkey","g"],"pickled_slaw":["Pickled rainbow slaw","g"],"mango_slaw":["Rainbow mango slaw","g"],"curried_mayo":["Curried mayo","g"],"fried_tofu":["Smoked tofu - cut & tear","g"],"fish_goujons":["Haddock goujons (1/8 fillet each)","goujon"],"tartare":["Tartare sauce","g"]}};
   const XMAS_PCS = { b_duck_gyozas: 2, b_chicken_wings: 2, b_crispy_coated_prawns: 3, b_halloumi_fries: 2, s_warm_mini_churros: 2 };
-  const pre = { bookings: null, dishes: null, buffetMult: 1, day: 0, booking: null, lines: [], useBy: "", by: "", loading: false, error: "" };
+  // Parts the spec lists by weight but the kitchen counts: [grams each, label]
+  const XMAS_PG = { s_duck_gyozas: { iqf_duck_gyoza_with_hoisin_sauce: [25, "gyoza"] }, s_surf_turf: { crispy_crumb_prawns: [25, "crispy prawns"] }, s_festive_cheeseboard_burger: { monterey_jack_cheese_slices: [20, "slice Monterey Jack"] }, s_tinsel_topped_mac_n_cheese: { la_vie_pre_cooked_vegan_bacon: [12.5, "slices vegan bacon"] }, b_festive_plant_based_loaded_fries: { la_vie_pre_cooked_vegan_bacon: [12.5, "slice vegan bacon"], this_isn_t_plant_based_sausages: [60, "plant sausage"] } };
+  const pre = { bookings: null, cat: null, buffetMult: 1, day: 0, booking: null, lines: [], comp: null, loading: false, error: "" };
 
   async function getPresetFile() {
     if (getPresetFile._p) return getPresetFile._p;
@@ -463,45 +466,44 @@
       throw e;
     }
   }
-  // Dish id -> {name, pcs}. Uses the kitchen app's own catalogue when it has been edited there.
-  function xmasDishTable(catDocs) {
-    const t = {};
-    for (const [id, [name, pcs]] of Object.entries(XMAS_DISHES)) t[id] = { name, pcs };
+  // Catalogue: built-in copy, overridden by the kitchen app's own lists where it has them.
+  function xmasCat(catDocs) {
+    const cat = { dish: {}, prod: {}, prep: {} };
+    XMAS_CAT.dishes.forEach((d) => (cat.dish[d.id] = { name: d.name, parts: d.parts }));
+    for (const [id, [name, unit]] of Object.entries(XMAS_CAT.products)) cat.prod[id] = { name, unit };
+    for (const [id, [name, unit]] of Object.entries(XMAS_CAT.preps)) cat.prep[id] = { name, unit };
     const c = catDocs || {};
     const list = (k) => (c[k] && Array.isArray(c[k].list) ? c[k].list : null);
-    const dishes = list("dishes");
-    if (dishes) {
-      const prod = {}, prep = {};
-      (list("products") || []).forEach((p) => (prod[p.id] = p));
-      (list("preps") || []).forEach((p) => (prep[p.id] = p));
-      dishes.forEach((d) => {
-        let n = d.pcs > 0 ? +d.pcs : XMAS_PCS[d.id] || 0;
-        if (!n) {
-          n = (t[d.id] && t[d.id].pcs) || 1;
-          for (const [k, ref, q] of d.parts || []) {
-            const o = (k === "r" ? prep : prod)[ref];
-            if (o && !/^(g|ml|serving)$/.test(o.unit) && q >= 1 && Number.isInteger(q)) { n = q; break; }
-          }
+    (list("products") || []).forEach((p) => (cat.prod[p.id] = { name: p.name, unit: p.unit }));
+    (list("preps") || []).forEach((p) => (cat.prep[p.id] = { name: p.name, unit: p.unit }));
+    (list("dishes") || []).forEach((d) => (cat.dish[d.id] = { name: d.name, parts: d.parts || [], pcs: d.pcs }));
+    for (const [id, d] of Object.entries(cat.dish)) {
+      let n = d.pcs > 0 ? +d.pcs : XMAS_PCS[id] || 0;
+      if (!n) {
+        n = 1;
+        for (const [k, ref, q] of d.parts || []) {
+          const o = (k === "r" ? cat.prep : cat.prod)[ref];
+          if (o && !/^(g|ml|serving)$/.test(o.unit) && q >= 1 && Number.isInteger(q)) { n = q; break; }
         }
-        t[d.id] = { name: d.name, pcs: n };
-      });
+      }
+      d.pcs = n;
     }
-    if (c.settings && c.settings.buffetMult > 0) pre.buffetMult = +c.settings.buffetMult;
-    return t;
+    pre.buffetMult = c.settings && c.settings.buffetMult > 0 ? +c.settings.buffetMult : 1;
+    return cat;
   }
   async function preLoad() {
     pre.loading = true; pre.error = ""; renderPre();
     try {
-      const [bk, cat] = await Promise.all([xmasList("bookings"), xmasList("catalogue").catch(() => null)]);
+      const [bk, catDocs] = await Promise.all([xmasList("bookings"), xmasList("catalogue").catch(() => null)]);
       pre.bookings = Object.entries(bk || {}).map(([id, b]) => Object.assign({ id }, b));
-      pre.dishes = xmasDishTable(cat);
-      store.set("dl.xmasCache", JSON.stringify({ at: Date.now(), bookings: pre.bookings, buffetMult: pre.buffetMult }));
+      pre.cat = xmasCat(catDocs);
+      store.set("dl.xmasCache", JSON.stringify({ at: Date.now(), bookings: pre.bookings, catDocs }));
     } catch (e) {
       if (e.badpass) { store.set(LS_XPASS, ""); pre.error = "That pass phrase didn't work. Try again."; }
       else {
         pre.error = `Couldn't load bookings (${e.message || e}).`;
         const c = JSON.parse(store.get("dl.xmasCache") || "null");
-        if (c && !pre.bookings) { pre.bookings = c.bookings; pre.buffetMult = c.buffetMult || 1; pre.dishes = xmasDishTable(null); pre.error += " Showing the last list this device saw."; }
+        if (c && !pre.bookings) { pre.bookings = c.bookings; pre.cat = xmasCat(c.catDocs); pre.error += " Showing the last list this device saw."; }
       }
     } finally { pre.loading = false; if (pre.booking || !preAutoOpen()) renderPre(); }
   }
@@ -526,48 +528,66 @@
     return "No food order yet";
   }
   const preNum = (n) => String(+Number(n).toFixed(1));
-  // Booking -> label lines: set dishes (portions), buffet/sweet dishes (pieces), a la carte items.
+  // Booking -> one line per dish: set dishes (portions), buffet/sweet dishes (pieces), a la carte items.
   function preLinesFor(b) {
     const out = [], idx = {};
-    const add = (key, name, qty, note, group) => {
-      if (!idx[key]) { idx[key] = { key, name, qty: 0, note: note || "", group, on: true, copies: 1 }; out.push(idx[key]); }
-      idx[key].qty += qty;
+    const add = (key, o) => {
+      if (!idx[key]) { idx[key] = Object.assign({ key, qty: 0, portions: 0, note: "" }, o, { qty: 0, portions: 0 }); out.push(idx[key]); }
+      idx[key].qty += o.qty; idx[key].portions += o.portions;
     };
     const fed = (x) => (b.foodPax > 0 ? b.foodPax : x && x.sq > 1 ? x.sq : b.pax || 0);
-    const dish = (id) => (pre.dishes && pre.dishes[id]) || { name: id, pcs: 1 };
+    const dish = (id) => (pre.cat && pre.cat.dish[id]) || { name: id, pcs: 1, parts: [] };
     const order = { starter: 1, main: 2, dessert: 3 };
     (b.items || []).filter((x) => x.k === "set").sort((a, c) => (order[a.course] || 9) - (order[c.course] || 9)).forEach((x) => {
-      const name = x.dish ? dish(x.dish).name : `${x.raw || "?"}`;
-      add("set:" + (x.dish || x.raw), name, x.qty || 1, x.course ? x.course[0].toUpperCase() + x.course.slice(1) : "", "Set menu");
+      const q = x.qty || 1;
+      add("set:" + (x.dish || x.raw), { dish: x.dish || null, name: x.dish ? dish(x.dish).name : String(x.raw || "?"), qty: q, portions: q, note: x.course ? x.course[0].toUpperCase() + x.course.slice(1) : "", group: "Set menu" });
     });
     (b.items || []).filter((x) => x.k === "buffet" || x.k === "sweet").forEach((x) => {
-      const portions = fed(x) * (x.qty || 1) * pre.buffetMult;
+      const portions = fed(x) * (x.qty || 1) * pre.buffetMult, group = x.k === "buffet" ? "Buffet" : "Sweet";
       (x.dishes || []).forEach((id, i) => {
-        if (!id) { add("raw:" + (x.names && x.names[i]), (x.names && x.names[i]) || "?", portions, "not on the Xmas menu list", x.k === "buffet" ? "Buffet" : "Sweet"); return; }
+        const nm = (x.names && x.names[i]) || "?";
+        if (!id) { add("raw:" + nm, { dish: null, name: nm, qty: portions, portions, note: "not on the Xmas menu list", group }); return; }
         const d = dish(id);
-        add("buf:" + id, d.name, portions * d.pcs, d.pcs > 1 ? `${preNum(portions)} guests × ${d.pcs}` : `${preNum(portions)} guests`, x.k === "buffet" ? "Buffet" : "Sweet");
+        add("buf:" + id, { dish: id, name: d.name, qty: portions * d.pcs, portions, note: d.pcs > 1 ? `${preNum(portions)} guests × ${d.pcs}` : `${preNum(portions)} guests`, group });
       });
     });
     (b.items || []).forEach((x) => {
-      if (x.k === "alc" || (x.k === "other" && !/^drink|note/i.test(x.type || ""))) add("alc:" + x.raw, String(x.raw || "").trim(), x.qty || 1, "", "A la carte");
+      if (x.k === "alc" || (x.k === "other" && !/^drink|note/i.test(x.type || ""))) add("alc:" + x.raw, { dish: null, name: String(x.raw || "").trim(), qty: x.qty || 1, portions: x.qty || 1, group: "A la carte" });
     });
-    out.forEach((l) => (l.qty = +l.qty.toFixed(1)));
+    out.forEach((l) => { l.qty = +l.qty.toFixed(1); l.portions = +l.portions.toFixed(2); });
     return out;
+  }
+  function fmtAmount(q, unit) {
+    if (unit === "g") return q >= 1000 ? `${+(Math.ceil(q / 10) / 100).toFixed(2)} kg` : `${Math.ceil(q)} g`;
+    if (unit === "ml") return q >= 1000 ? `${+(Math.ceil(q / 10) / 100).toFixed(2)} l` : `${Math.ceil(q)} ml`;
+    const r = Math.ceil(q * 10 - 1e-9) / 10;
+    return `${r} ×`;
+  }
+  // A dish's components for this booking's amount, e.g. "160 g Cranberry Sauce".
+  function preComponents(l) {
+    const d = l.dish && pre.cat && pre.cat.dish[l.dish];
+    if (!d) return [];
+    return (d.parts || []).map(([k, ref, q]) => {
+      const o = (k === "r" ? pre.cat.prep : pre.cat.prod)[ref]; if (!o) return null;
+      const pg = XMAS_PG[l.dish] && XMAS_PG[l.dish][ref];
+      const name = String(o.name).replace(/\s*\((?:ST|TBC)\)\s*$/i, "").replace(/^BB - /, "");
+      if (pg) return { amount: `${preNum(q * l.portions / pg[0])} ×`, name: `${pg[1]} (${name})` };
+      return { amount: fmtAmount(q * l.portions, o.unit), name };
+    }).filter(Boolean);
   }
   function preBookingText(b) {
     const d = parseISO(b.date);
     return `${b.name || "Booking"} · ${DAYS[d.getDay()]} ${b.arrival || ""}`.trim();
   }
-  function preItem(l) {
-    return { pre: true, name: l.name, qty: l.qty, booking: preBookingText(pre.booking), useBy: pre.useBy || pre.booking.date, days: 0 };
-  }
-  function openBooking(b) {
-    pre.booking = b; pre.lines = preLinesFor(b); pre.useBy = b.date; pre.by = getWho() || store.get(LS_INITIALS) || "";
-    renderPre();
-  }
+  function openBooking(b) { pre.booking = b; pre.lines = preLinesFor(b); pre.comp = null; renderPre(); }
+  function preDishItem(l) { return { pre: true, title: `${preNum(l.qty)} × ${l.name}`, sub: preBookingText(pre.booking), name: l.name, days: 0 }; }
+  function preCompItem(l, c) { return { pre: true, title: `${c.amount} ${c.name}`, sub: `${l.name} · ${preBookingText(pre.booking)}`, name: c.name, days: 0 }; }
+  function prePrint(item) { printLabels(item, getWho() || store.get(LS_INITIALS) || "", todayISO(), 1); }
+
   function renderPre() {
     const body = $("#pre-body");
     $("#pre-back").hidden = !pre.booking;
+    $("#pre-back").textContent = pre.comp ? "← Dishes" : "← Bookings";
     $("#pre-refresh").hidden = !!pre.booking || !store.get(LS_XPASS);
     if (!store.get(LS_XPASS)) {
       $("#pre-title").textContent = "Pre-orders";
@@ -604,85 +624,55 @@
       return;
     }
     const b = pre.booking;
+    if (pre.comp != null) {
+      const l = pre.lines[pre.comp], comps = preComponents(l);
+      $("#pre-title").textContent = l.name;
+      body.innerHTML = `<p class="muted">${esc(preNum(l.qty))} × ${esc(l.name)} · ${esc(preBookingText(b))}. Tap a component to print its label.</p>
+        <div class="pre-list">${comps.map((c, i) => `<button type="button" class="pre-dish" data-c="${i}"><span class="pre-q">${esc(c.amount)}</span><span class="pre-dn">${esc(c.name)}</span><span class="pre-go">🖨</span></button>`).join("") || `<p class="muted">No components listed for this dish in the kitchen app.</p>`}</div>`;
+      return;
+    }
     $("#pre-title").textContent = b.name || "Booking";
-    const staff = config.staff.map((s) => `<button type="button" class="chip${s === pre.by ? " on" : ""}" data-by="${esc(s)}">${esc(s)}</button>`).join("");
     let lastGroup = "";
     const rows = pre.lines.map((l, i) => {
       const head = l.group !== lastGroup ? `<h4 class="pre-group">${esc(l.group)}</h4>` : ""; lastGroup = l.group;
-      return `${head}<div class="pre-line${l.on ? "" : " off"}" data-i="${i}">
-        <input type="checkbox" data-f="on" ${l.on ? "checked" : ""} aria-label="Print this">
-        <input type="number" data-f="qty" min="0" step="any" value="${esc(l.qty)}" aria-label="Quantity">
-        <div class="pre-name"><input data-f="name" maxlength="60" value="${esc(l.name)}" aria-label="Item">${l.note ? `<small class="muted">${esc(l.note)}</small>` : ""}</div>
-        <label class="pre-copies">Labels <select data-f="copies">${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<option${n === l.copies ? " selected" : ""}>${n}</option>`).join("")}</select></label>
-      </div>`;
+      return `${head}<button type="button" class="pre-dish" data-i="${i}"><span class="pre-q">${esc(preNum(l.qty))}</span><span class="pre-dn">${esc(l.name)}${l.note ? `<small class="muted">${esc(l.note)}</small>` : ""}</span><span class="pre-go">🖨</span></button>`;
     }).join("");
-    const total = pre.lines.filter((l) => l.on && l.name.trim()).reduce((s, l) => s + l.copies, 0);
-    body.innerHTML = `<p class="muted">${esc(preBookingText(b))} · ${esc(String(b.pax || "?"))} guests · ${esc(preMenu(b))}</p>
-      ${rows || `<p class="muted">No food pre-order on this booking yet. Add lines below.</p>`}
-      <button type="button" id="pre-add" class="ghost">+ Add line</button>
-      <div class="row pre-opts">
-        <label>Use by <input type="date" id="pre-useby" value="${esc(pre.useBy)}"></label>
-      </div>
-      <label class="field-label">Made by</label>
-      <div class="chips">${staff}<input id="pre-by" maxlength="20" placeholder="Initials" value="${esc(config.staff.includes(pre.by) ? "" : pre.by)}" autocapitalize="characters" autocomplete="off"></div>
-      <div class="preview-wrap"><div id="pre-preview"></div></div>
-      <div class="actions"><span class="spacer"></span><button type="button" id="pre-print" class="primary"${total && pre.by ? "" : " disabled"}>Print ${total} label${total === 1 ? "" : "s"}</button></div>`;
-    prePreview();
+    body.innerHTML = `<p class="muted">${esc(preBookingText(b))} · ${esc(String(b.pax || "?"))} guests · ${esc(preMenu(b))}<br>Tap a dish to print its label. Press and hold for its components.</p>
+      <div class="pre-list">${rows || `<p class="muted">No food pre-order on this booking yet.</p>`}</div>`;
   }
-  function prePreview() {
-    const box = $("#pre-preview"); if (!box) return;
-    const l = pre.lines.find((x) => x.on && x.name.trim());
-    if (!l) { box.replaceChildren(); return; }
-    const c = drawLabel(preItem(l), pre.by || "—", todayISO(), 8, true);
-    c.className = "label-canvas"; box.replaceChildren(c);
-  }
-  function preRefreshPrintBtn() {
-    const btn = $("#pre-print"); if (!btn) return;
-    const total = pre.lines.filter((l) => l.on && l.name.trim()).reduce((s, l) => s + l.copies, 0);
-    btn.textContent = `Print ${total} label${total === 1 ? "" : "s"}`;
-    btn.disabled = !total || !pre.by;
-  }
+
+  // Tap = print; long press on a dish = its components.
+  let preHold = null, preHeld = false;
+  $("#pre-body").addEventListener("pointerdown", (e) => {
+    const row = e.target.closest(".pre-dish[data-i]"); if (!row) return;
+    preHeld = false; clearTimeout(preHold);
+    const x0 = e.clientX, y0 = e.clientY;
+    preHold = setTimeout(() => { preHeld = true; pre.comp = Number(row.dataset.i); renderPre(); $("#pre-dialog").scrollTop = 0; }, 550);
+    const cancel = (ev) => { if (ev.type !== "pointermove" || Math.hypot(ev.clientX - x0, ev.clientY - y0) > 12) { clearTimeout(preHold); off(); } };
+    const off = () => ["pointermove", "pointerup", "pointercancel"].forEach((t) => row.removeEventListener(t, cancel));
+    ["pointermove", "pointerup", "pointercancel"].forEach((t) => row.addEventListener(t, cancel));
+  });
+  $("#pre-body").addEventListener("contextmenu", (e) => { if (e.target.closest(".pre-dish")) e.preventDefault(); });
   $("#pre-body").addEventListener("click", (e) => {
     const day = e.target.closest("[data-day]"); if (day) { pre.day = Number(day.dataset.day); if (!preAutoOpen()) renderPre(); return; }
     const bk = e.target.closest(".pre-bk"); if (bk) { const b = (pre.bookings || []).find((x) => x.id === bk.dataset.id); if (b) openBooking(b); return; }
-    const by = e.target.closest("[data-by]"); if (by) { pre.by = by.dataset.by; renderPre(); return; }
-    if (e.target.id === "pre-add") { pre.lines.push({ key: "add:" + uid(), name: "", qty: 1, note: "", group: "Added", on: true, copies: 1 }); renderPre(); const ins = $$("#pre-body .pre-line input[data-f=name]"); ins[ins.length - 1].focus(); return; }
+    const dish = e.target.closest(".pre-dish[data-i]");
+    if (dish) { if (preHeld) { preHeld = false; return; } prePrint(preDishItem(pre.lines[Number(dish.dataset.i)])); return; }
+    const comp = e.target.closest(".pre-dish[data-c]");
+    if (comp) { const l = pre.lines[pre.comp]; prePrint(preCompItem(l, preComponents(l)[Number(comp.dataset.c)])); return; }
     if (e.target.id === "pre-forget") { store.set(LS_XPASS, ""); pre.bookings = null; pre.error = ""; renderPre(); return; }
-    if (e.target.id === "pre-print") prePrintAll();
   });
-  function preField(e) {
-    const t = e.target;
-    if (t.id === "pre-useby") { pre.useBy = t.value; prePreview(); return; }
-    if (t.id === "pre-by") { pre.by = t.value.trim().toUpperCase(); $$("#pre-body [data-by]").forEach((x) => x.classList.remove("on")); preRefreshPrintBtn(); prePreview(); return; }
-    const row = t.closest(".pre-line"); if (!row || !t.dataset.f) return;
-    const l = pre.lines[Number(row.dataset.i)];
-    if (t.dataset.f === "on") { l.on = t.checked; row.classList.toggle("off", !l.on); }
-    else if (t.dataset.f === "qty") l.qty = t.value === "" ? "" : Number(t.value);
-    else if (t.dataset.f === "name") l.name = t.value;
-    else if (t.dataset.f === "copies") l.copies = Number(t.value) || 1;
-    preRefreshPrintBtn(); prePreview();
-  }
-  $("#pre-body").addEventListener("input", preField);
-  $("#pre-body").addEventListener("change", preField);
-  async function prePrintAll() {
-    const todo = pre.lines.filter((l) => l.on && l.name.trim());
-    if (!todo.length || !pre.by) return;
-    store.set(LS_INITIALS, pre.by);
-    const btn = $("#pre-print"); if (btn) btn.disabled = true;
-    for (const l of todo) await printLabels(preItem(l), pre.by, todayISO(), l.copies);
-    preRefreshPrintBtn();
-  }
   $("#open-pre").addEventListener("click", () => {
-    pre.booking = null; pre.error = "";
+    pre.booking = null; pre.comp = null; pre.error = "";
     renderPre(); $("#pre-dialog").showModal();
     if (store.get(LS_XPASS)) preLoad();
   });
   $("#pre-refresh").addEventListener("click", () => preLoad());
-  $("#pre-back").addEventListener("click", () => { pre.booking = null; renderPre(); });
+  $("#pre-back").addEventListener("click", () => { if (pre.comp != null) pre.comp = null; else pre.booking = null; renderPre(); });
   $("#pre-close").addEventListener("click", () => $("#pre-dialog").close("cancel"));
 
-  // Pre-order label: "40 × Pigs in Blankets", booking line, made date + initials, USE BY box.
-  function drawPreLabel(p, initials, dateISO, pxPerMm, forPrinter) {
+  // Pre-order label: big "42 × Pigs in Blankets" (up to 3 lines), booking in a bar along the bottom.
+  function drawPreLabel(p, pxPerMm, forPrinter) {
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
     const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
@@ -691,39 +681,26 @@
     const ctx = c.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.fillStyle = "#000";
     const pad = Math.round(1.5 * pxPerMm), innerW = W - pad * 2;
-    const rowSmall = Math.round(H * 0.13), rowBig = Math.round(H * 0.22);
-    const rule = Math.max(2, Math.round(0.3 * pxPerMm));
-    const yBigBase = H - pad;
-    const yMade = yBigBase - rowBig - Math.round(rowSmall * 0.35);
-    const yBook = yMade - rowSmall - Math.round(rowSmall * 0.25);
-    const nameBottom = yBook - rowSmall - Math.round(rowSmall * 0.3);
-    const title = `${p.qty !== "" && p.qty != null ? preNum(p.qty) + " × " : ""}${p.name}`;
-    let namePx = Math.round(H * 0.24), lines;
-    for (;;) {
-      ctx.font = `bold ${namePx}px Arial, Helvetica, sans-serif`;
-      lines = wrap(ctx, title, innerW);
-      const fitsW = lines.every((l) => ctx.measureText(l).width <= innerW);
-      if ((lines.length <= 2 && fitsW && lines.length * namePx * 1.05 <= nameBottom - pad + 2) || namePx <= 10) break;
-      namePx -= 1;
-    }
-    lines.slice(0, 2).forEach((l, i) => ctx.fillText(l, pad, pad + namePx * 0.88 + i * namePx * 1.05));
-    ctx.fillRect(pad, nameBottom, innerW, rule);
-    fitFont(ctx, p.booking, "bold", innerW, rowSmall, 8);
-    ctx.fillText(p.booking, pad, yBook);
-    const byTxt = initials ? `By ${initials}` : "";
-    ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`;
-    const byW = byTxt ? ctx.measureText(byTxt).width + pad : 0;
-    const made = `Made ${fmt(parseISO(dateISO), L.showDay)}`;
-    fitFont(ctx, made, "bold", innerW - byW, rowSmall, 8);
-    ctx.fillText(made, pad, yMade);
-    if (byTxt) { ctx.font = `bold ${rowSmall}px Arial, Helvetica, sans-serif`; ctx.textAlign = "right"; ctx.fillText(byTxt, W - pad, yMade); ctx.textAlign = "left"; }
-    const boxTop = yMade + Math.round(rowSmall * 0.3);
+    const row = Math.round(H * 0.17);
+    const boxTop = H - row - Math.round(pad * 1.2);
     ctx.fillRect(0, boxTop, W, H - boxTop);
     ctx.fillStyle = "#fff";
-    const big = `USE BY ${fmt(parseISO(p.useBy || dateISO), L.showDay)}`;
-    fitFont(ctx, big, "bold", innerW, rowBig, 10);
-    ctx.textAlign = "center"; ctx.fillText(big, W / 2, yBigBase - Math.round(rowBig * 0.05));
-    ctx.textAlign = "left"; ctx.fillStyle = "#000";
+    fitFont(ctx, p.sub, "bold", innerW, row, 8);
+    ctx.textAlign = "center"; ctx.fillText(p.sub, W / 2, H - pad); ctx.textAlign = "left";
+    ctx.fillStyle = "#000";
+    const availH = boxTop - pad * 1.5;
+    let px = Math.round(H * 0.34), lines;
+    for (;;) {
+      ctx.font = `bold ${px}px Arial, Helvetica, sans-serif`;
+      lines = wrap(ctx, p.title, innerW);
+      if ((lines.length <= 3 && lines.every((l) => ctx.measureText(l).width <= innerW) && lines.length * px * 1.05 <= availH) || px <= 10) break;
+      px -= 1;
+    }
+    const blockH = lines.length * px * 1.05;
+    let y = pad + Math.max(0, (availH - blockH) / 2) + px * 0.88;
+    ctx.textAlign = "center";
+    for (const l of lines.slice(0, 3)) { ctx.fillText(l, W / 2, y); y += px * 1.05; }
+    ctx.textAlign = "left";
     return c;
   }
 
@@ -852,7 +829,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   function drawLabel(p, initials, dateISO, pxPerMm = NIIMBOT_PX_PER_MM, forPrinter = false) {
     if (p.free) return drawFreeLabel(p, initials, dateISO, pxPerMm, forPrinter);
     if (p.scan) return drawScanLabel(p, pxPerMm, forPrinter);
-    if (p.pre) return drawPreLabel(p, initials, dateISO, pxPerMm, forPrinter);
+    if (p.pre) return drawPreLabel(p, pxPerMm, forPrinter);
     const L = config.label;
     let W = Math.round(L.widthMm * pxPerMm);
     const H = Math.round((L.heightMm + (forPrinter ? Number(L.lenAdjMm) || 0 : 0)) * pxPerMm);
