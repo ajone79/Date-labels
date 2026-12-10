@@ -44,7 +44,12 @@
     const b = e.target.closest(".ktile"); if (!b) return;
     const p = PARTS.find((x) => x.id === b.dataset.part); if (!p) return;
     if (p.soon) { K.toast(`${p.name} is coming soon`); return; }
-    if (p.page) openPage(p); else p.open();
+    if (!p.page) { p.open(); return; }
+    if (/^https?:/.test(p.page)) { openPage(p); return; }
+    // Xmas sheet and Brunch are added at build time from private repos: check this build has them.
+    fetch(p.page, { method: "HEAD", cache: "no-store" })
+      .then((r) => { if (r.ok) openPage(p); else throw 0; })
+      .catch(() => K.toast(`${p.name} isn't in this build of the app`, 3500));
   });
   $("#hub-settings").addEventListener("click", () => K.openSettings());
   $("#hub-printer").addEventListener("click", () => K.connectPrinter());

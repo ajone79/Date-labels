@@ -117,6 +117,7 @@ The mine build opens on a home screen with a tile for each kitchen tool. The Bla
 - First start: site code + PIN (same as Settings → Sharing). Every part uses them. The PIN is kept on the tablet.
 - One printer connection for every part. Parts on their own page (`public/parts/<id>/index.html`) talk to the app with `postMessage`: `{kitchen:"hello"}` returns the site code and PIN, `{kitchen:"print", item:{text} or {pre:true,title,sub}, copies}` prints, `{kitchen:"home"}` goes back.
 - Settings: one page. Kitchen app (site, tiles on this tablet), Printer & label, Labels sections, then a section per part.
+- Xmas sheet and Brunch pre-orders come from private repos (xmas-kitchen, Collins-brunch-pre-order) and are added only when the APK is built (`scripts/add-private-parts.sh`). The build needs a repo secret `PRIVATE_PARTS_TOKEN`: a fine-grained GitHub token with Contents: Read-only on those two repos. Without it the app still builds and those tiles say they aren't in this build.
 - Test APK without a release: Actions → Build Android APK → Run workflow → pick the branch. Only `main` and `android-apk` publish a release.
 
 ## Shared settings (Supabase)

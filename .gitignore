@@ -1,3 +1,5 @@
 node_modules/
 .netlify/
 .env
+public/parts/xmas/
+public/parts/brunch/
