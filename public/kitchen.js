@@ -17,11 +17,12 @@
   const PARTS = [
     { id: "labels", name: "Labels", icon: "🏷️", color: "#0f766e", open: openLabels },
     { id: "preorders", name: "Pre-orders", icon: "📋", color: "#b45309", open: () => K.openPreorders(), settings: preorderSettings },
-    { id: "xmas", name: "Xmas sheet", icon: "🎄", color: "#be123c", soon: true },
-    { id: "brunch", name: "Brunch pre-orders", icon: "🥂", color: "#7c3aed", soon: true },
-    { id: "specs", name: "Specs", icon: "📖", color: "#1d4ed8", soon: true },
-    { id: "buffet", name: "Buffet calculator", icon: "🧮", color: "#15803d", soon: true },
-    { id: "tasks", name: "Daily tasks", icon: "✅", color: "#a16207", soon: true },
+    { id: "xmas", name: "Xmas sheet", icon: "🎄", color: "#be123c", page: "parts/xmas/index.html" },
+    { id: "brunch", name: "Brunch pre-orders", icon: "🥂", color: "#7c3aed", page: "parts/brunch/index.html" },
+    { id: "specs", name: "Specs", icon: "📖", color: "#1d4ed8", page: "parts/specs/index.html" },
+    // Source not in a repo yet: opens the live site until its page is added to parts/buffet/.
+    { id: "buffet", name: "Buffet calculator", icon: "🧮", color: "#15803d", page: "https://slug26buffetcalculator.netlify.app/" },
+    { id: "tasks", name: "Daily tasks", icon: "✅", color: "#a16207", page: "parts/tasks/index.html", settings: tasksSettings },
   ];
 
   function hiddenTiles() { try { return JSON.parse(K.store.get(LS_HIDDEN) || "[]") || []; } catch { return []; } }
@@ -193,11 +194,52 @@
 
   function preorderSettings(card) {
     card.insertAdjacentHTML("beforeend", `
-      <p class="muted">Reads bookings from the Xmas Kitchen app. The pass phrase is saved on this tablet only. Saved straight away.</p>
+      <p class="muted">Used by Pre-orders and the Xmas sheet. Saved on this tablet only, straight away.</p>
       <label>Xmas Kitchen pass phrase <input id="k-xpass" type="password" autocomplete="off" autocapitalize="none" placeholder="Pass phrase"></label>`);
     const inp = card.querySelector("#k-xpass");
     $("#open-settings").addEventListener("click", () => { inp.value = K.store.get("dl.xmasPass") || ""; });
-    inp.addEventListener("change", () => { K.store.set("dl.xmasPass", inp.value.trim()); K.toast("Pass phrase saved"); });
+    inp.addEventListener("change", () => {
+      const v = inp.value.trim();
+      K.store.set("dl.xmasPass", v); K.store.set("xm26:pass", v);   // same pass phrase for the Xmas sheet
+      K.toast("Pass phrase saved");
+    });
+  }
+
+  function tasksSettings(card) {
+    card.insertAdjacentHTML("beforeend", `
+      <p class="muted">Saved on this tablet, straight away.</p>
+      <label>Where the data is
+        <select id="k-kw-backend">
+          <option value="netlify">Old Daily tasks website (Netlify)</option>
+          <option value="supabase">Kitchen database (Supabase, site code + PIN)</option>
+        </select>
+      </label>
+      <label>Old website address <input id="k-kw-url" autocomplete="off" autocapitalize="none" placeholder="https://your-site.netlify.app"></label>
+      <label>Shared database key (if the old site uses one) <input id="k-kw-key" type="password" autocomplete="off"></label>
+      <h4>Data move</h4>
+      <p class="muted">Copies everything from the old website into the kitchen database. The old website is not changed. Needs the site code + PIN and the database script run first.</p>
+      <button type="button" id="k-kw-copy" class="ghost">Copy data from old website to kitchen database</button>
+      <p id="k-kw-msg" class="muted"></p>`);
+    const sel = card.querySelector("#k-kw-backend"), url = card.querySelector("#k-kw-url"), key = card.querySelector("#k-kw-key");
+    $("#open-settings").addEventListener("click", () => {
+      sel.value = K.store.get("kw.backend") === "supabase" ? "supabase" : "netlify";
+      url.value = K.store.get("kw.netlifyUrl") || ""; key.value = K.store.get("kw.sitekey") || "";
+    });
+    sel.addEventListener("change", () => { K.store.set("kw.backend", sel.value); K.toast("Saved"); });
+    url.addEventListener("change", () => { K.store.set("kw.netlifyUrl", url.value.trim().replace(/\/+$/, "")); K.toast("Saved"); });
+    key.addEventListener("change", () => { K.store.set("kw.sitekey", key.value.trim()); K.toast("Saved"); });
+    card.querySelector("#k-kw-copy").addEventListener("click", async () => {
+      const msg = card.querySelector("#k-kw-msg");
+      if (!K.site() || !K.pin()) { msg.textContent = "Sign in with the site code and PIN first (Kitchen app section)."; return; }
+      if (!K.store.get("kw.netlifyUrl")) { msg.textContent = "Fill in the old website address first."; return; }
+      if (!confirm("Copy all Daily tasks data from the old website into the kitchen database? Anything already in the kitchen database with the same name is replaced.")) return;
+      msg.textContent = "Loading…";
+      try {
+        if (!window.KWStore) await new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "parts/tasks/kw-store.js"; sc.onload = res; sc.onerror = rej; document.head.append(sc); });
+        const n = await window.KWStore.copyNetlifyToSupabase((i, total) => { msg.textContent = `Copying ${i} of ${total}…`; });
+        msg.textContent = `Done: ${n} items copied. Set "Where the data is" to Kitchen database on every tablet.`;
+      } catch (err) { msg.textContent = `Copy stopped: ${err.message || err}`; }
+    });
   }
 
   // ---------- start ----------
