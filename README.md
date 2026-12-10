@@ -109,6 +109,17 @@ Settings → "Quick print" skips step 2 using the last initials (only if one per
 - Label size in mm (default 50 × 30).
 - Backup: download / restore all products as a file.
 
+## Kitchen app (its own APK: kitchen.apk)
+
+`kitchen.apk` is a separate app ("Kitchen", app id uk.co.datelabels.app.kitchen) that installs alongside Date Labels. It opens on a home screen with every kitchen tool; Labels is one of them. Date Labels (mine), Date Labels Blank and the web version are unchanged.
+
+- `android/app/src/kitchen/assets/public/edition.js` switches it on; `public/kitchen.js` is the home screen, first setup and settings sections.
+- First start: site code + PIN (same as Settings → Sharing). Every part uses them. The PIN is kept on the tablet.
+- One printer connection for every part. Parts on their own page (`android/app/src/kitchen/assets/public/parts/<id>/`, only in the Kitchen app) talk to the app with `postMessage`: `{kitchen:"hello"}` returns the site code and PIN, `{kitchen:"print", item:{text} or {pre:true,title,sub}, copies}` prints, `{kitchen:"home"}` goes back.
+- Settings: one page. Kitchen app (site, tiles on this tablet), Printer & label, Labels sections, then a section per part.
+- Xmas sheet and Brunch pre-orders come from private repos (xmas-kitchen, Collins-brunch-pre-order) and are added only when the APK is built (`scripts/add-private-parts.sh`). The build needs a repo secret `PRIVATE_PARTS_TOKEN`: a fine-grained GitHub token with Contents: Read-only on those two repos. Without it the app still builds and those tiles say they aren't in this build.
+- Test APK without a release: Actions → Build Android APK → Run workflow → pick the branch. Only `main` and `android-apk` publish a release.
+
 ## Shared settings (Supabase)
 
 - Supabase account: org "Ajone work", project **date-labels** (London, eu-west-2), URL https://eageecodtuyjjoxjswfn.supabase.co
@@ -120,6 +131,35 @@ Settings → "Quick print" skips step 2 using the last initials (only if one per
 ## Share one printer between tablets
 
 Settings → tick "Share this printer". The app connects only while printing, then lets go so another tablet can use it.
+
+## Kill switch (Blank app and Kitchen app)
+
+Each app has its own entry in `kill-switch.json`: `"blank"` for the Blank app, `"kitchen"` for the Kitchen app. Use the same fields for `"kitchen"`; switching one off leaves the other working.
+
+The Blank app checks `kill-switch.json` on the **main** branch of this repo when it opens and when it comes back to the front. If it says `"off": true`, the app shows a thank-you message and a download button instead of the labels. No file, or `"off": false`, means it keeps working. The Kitchen app checks its `"kitchen"` entry the same way. Date Labels (mine) never checks.
+
+Switch it off:
+1. On GitHub, open this repo, switch to the `main` branch.
+2. Add file → Create new file, name it `kill-switch.json` (or edit it if it's there).
+3. Paste this, change the wording and link, and set `"off": true`:
+```json
+{
+  "blank": {
+    "off": true,
+    "title": "Thanks for using Date Labels",
+    "message": "This free version has now ended. Please download the new version here:",
+    "linkText": "Download the new version",
+    "link": "https://ajone79.github.io/fdroid/"
+  }
+}
+```
+4. Commit changes.
+
+Switch it back on: edit the file and set `"off": false`.
+
+- Tablets pick it up the next time the app opens or comes back to the front with internet (GitHub can take up to 5 minutes to serve the new file).
+- Once switched off, the app stays off without internet until it sees `"off": false`.
+- The link must start with `https://`.
 
 ## Troubleshooting
 

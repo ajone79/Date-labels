@@ -13,10 +13,63 @@
 </head>
 <body>
 <div id="app">
+  <!-- Kitchen app only (kitchen.js): app bar over every screen, home screen, first setup, part pages -->
+  <header id="kbar" class="kbar" hidden>
+    <button id="kbar-back" class="kbar-btn kbar-back" type="button" aria-label="Home" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>Home</span>
+    </button>
+    <div class="kbar-brand" id="kbar-brand">
+      <span class="kbar-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><path d="M6 17h12"/></svg></span>
+      <span class="kbar-title" id="kbar-title">Kitchen</span>
+    </div>
+    <span class="kbar-spacer"></span>
+    <span class="kbar-chip" id="kbar-site"></span>
+    <button id="hub-printer" class="kbar-btn kbar-printer" type="button" data-printer-btn hidden>Connect printer</button>
+    <button id="hub-settings" class="kbar-btn kbar-icon" type="button" aria-label="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+  </header>
+
+  <main id="hub" hidden>
+    <div class="hub-hero">
+      <div class="hub-hello">
+        <h1 id="hub-greet">Good morning</h1>
+        <p id="hub-date"></p>
+      </div>
+      <div class="hub-plates" aria-hidden="true">
+        <img data-src="parts/specs/img/4ea5392a7de0.jpg" alt="">
+        <img data-src="parts/specs/img/32b60ea6a122.jpg" alt="">
+        <img data-src="parts/specs/img/3e8fa53ffbfb.jpg" alt="">
+        <img data-src="parts/specs/img/4b68e5bbf42b.jpg" alt="">
+      </div>
+    </div>
+    <div id="hub-tiles" class="hub-tiles"></div>
+  </main>
+
+  <section id="setup" hidden>
+    <div class="setup-card">
+      <span class="kbar-mark setup-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><path d="M6 17h12"/></svg></span>
+      <h2>Set up this tablet</h2>
+      <p class="muted">Sign in with your site code and PIN. Every part of the app uses them.</p>
+      <label>Site code <input id="setup-site" autocomplete="off" autocapitalize="none" placeholder="e.g. my-kitchen-7x2"></label>
+      <label>PIN <input id="setup-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="4+ digits"></label>
+      <p id="setup-msg" class="error" hidden></p>
+      <button type="button" id="setup-join" class="primary setup-main">Sign in</button>
+      <div class="setup-more">
+        <button type="button" id="setup-create" class="linkish">Create a new site</button>
+        <button type="button" id="setup-skip" class="linkish">Use this tablet only for now</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tool" hidden>
+    <iframe id="tool-frame" title="Kitchen tool" src="about:blank"></iframe>
+  </section>
+
   <header class="bar">
     <h1>Date Labels</h1>
     <input id="search" type="search" placeholder="Search products" autocomplete="off">
-    <button id="printer-btn" class="ghost" hidden>🖨 Connect printer</button>
+    <button id="printer-btn" class="ghost" data-printer-btn hidden>🖨 Connect printer</button>
     <button id="open-scan" class="ghost">📷 Scan</button>
     <input id="scan-file" type="file" accept="image/*" capture="environment" hidden>
     <button id="open-free" class="ghost">✎ Free label</button>
@@ -319,6 +372,8 @@
 <div id="print-area" aria-hidden="true"></div>
 
 <script src="https://unpkg.com/@mmote/niimbluelib@0.49.1/dist/umd/niimbluelib.min.js"></script>
+<script src="edition.js"></script>
 <script src="app.js"></script>
+<script src="kitchen.js"></script>
 </body>
 </html>

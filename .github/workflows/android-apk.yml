@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      PRIVATE_PARTS_TOKEN: ${{ secrets.PRIVATE_PARTS_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -27,6 +29,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Xmas sheet + Brunch pre-orders live in private repos. Needs the PRIVATE_PARTS_TOKEN secret
+      # (a GitHub token that can read them). Without it the app builds and those tiles say so.
+      - name: Get private parts (Xmas sheet, Brunch)
+        if: ${{ env.PRIVATE_PARTS_TOKEN != '' }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${PRIVATE_PARTS_TOKEN}@github.com/ajone79/xmas-kitchen" /tmp/xmas-kitchen
+          git clone --depth 1 "https://x-access-token:${PRIVATE_PARTS_TOKEN}@github.com/ajone79/Collins-brunch-pre-order" /tmp/brunch
+          scripts/add-private-parts.sh /tmp/xmas-kitchen /tmp/brunch
+
       - name: Copy web app into Android project
         run: npx cap sync android
 
@@ -40,6 +51,7 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/mine/debug/app-mine-debug.apk date-labels.apk
           cp android/app/build/outputs/apk/blank/debug/app-blank-debug.apk date-labels-blank.apk
+          cp android/app/build/outputs/apk/kitchen/debug/app-kitchen-debug.apk kitchen.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -47,14 +59,17 @@ jobs:
           path: |
             date-labels.apk
             date-labels-blank.apk
+            kitchen.apk
           retention-days: 30
 
       # Publish each build as a GitHub Release so Obtainium can install/update it.
       - name: Publish release
+        # Test builds from other branches (Run workflow) only make the download, no release.
+        if: github.ref_name == 'main' || github.ref_name == 'android-apk'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" date-labels.apk date-labels-blank.apk \
+          gh release create "v1.0.${{ github.run_number }}" date-labels.apk date-labels-blank.apk kitchen.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "Date Labels 1.0.${{ github.run_number }}" \

@@ -74,6 +74,7 @@
   const SB_URL = "https://eageecodtuyjjoxjswfn.supabase.co";   // Supabase project "date-labels" (org "Ajone work")
   const SB_KEY = "sb_publishable_BGZDprytDm1ieYa4Y9XQxw_eK0dAQsL";   // public key, safe to ship
   const LS_SITE = "dl.site";
+  const LS_KPIN = "kitchen.pin";        // kitchen app: site PIN kept on the device for every part
   function sbOn() { return !!store.get(LS_SITE); }
   async function sbRpc(fn, args) {
     const url = `${SB_URL}/rest/v1/rpc/${fn}`;
@@ -292,11 +293,12 @@
     setPrinterStatus();
   }
   $("#search").addEventListener("input", renderGrid);
-  $("#printer-btn").addEventListener("click", async () => {
+  async function connectAnyPrinter() {
     try { await (config.label.printer === "phomemo" ? phConnect() : connectPrinter()); toast("Printer connected"); }
     catch (err) { if (err && err.name !== "NotFoundError") toast(err.message || String(err), 5000); }
     setPrinterStatus();
-  });
+  }
+  $("#printer-btn").addEventListener("click", connectAnyPrinter);
   $("#grid").addEventListener("click", (e) => {
     const b = e.target.closest(".tile"); if (!b) return;
     const p = config.products.find((x) => x.id === b.dataset.id); if (!p) return;
@@ -974,14 +976,16 @@ Use null for anything you cannot read clearly. Do not guess.`;
   let nbClient = null;
   function nbAvailable() { return !!(window.niimbluelib && navigator.bluetooth); }
   function setPrinterStatus() {
-    const b = $("#printer-btn");
     const type = config.label.printer;
-    if (type !== "niimbot" && type !== "phomemo") { b.hidden = true; return; }
-    b.hidden = false;
-    const on = type === "niimbot" ? (nbClient && nbClient.isConnected()) : phIsConnected();
+    const bluetooth = type === "niimbot" || type === "phomemo";
+    const on = bluetooth && (type === "niimbot" ? (nbClient && nbClient.isConnected()) : phIsConnected());
     const known = type === "phomemo" && (NATIVE ? !!(nat.deviceId || store.get("dl.phDeviceId")) : !!ph.device);
-    b.textContent = on ? "🖨 Connected" : (sharePrinter() && known ? "🖨 Ready (shared)" : "🖨 Connect printer");
-    b.classList.toggle("on", !!on);
+    for (const b of document.querySelectorAll("[data-printer-btn]")) {
+      b.hidden = !bluetooth;
+      if (b.classList.contains("kbar-printer")) b.textContent = on ? "Printer connected" : (sharePrinter() && known ? "Printer ready" : "Connect printer");
+      else b.textContent = on ? "🖨 Connected" : (sharePrinter() && known ? "🖨 Ready (shared)" : "🖨 Connect printer");
+      b.classList.toggle("on", !!on);
+    }
   }
   // Remember the BluetoothDevice the user picked, so we can reconnect without the picker
   // (e.g. after the printer sleeps) for as long as the page stays open.
@@ -1108,6 +1112,11 @@ Use null for anything you cannot read clearly. Do not guess.`;
   // ---------- Android app (Capacitor): native Bluetooth instead of Web Bluetooth ----------
   const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   const BLE = NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins.BluetoothLe : null;
+  // Date Labels apps keep the system back key as it always was (closes the app). The Kitchen app
+  // handles it itself in kitchen.js.
+  if (NATIVE && !window.KITCHEN_APP && window.Capacitor.Plugins && window.Capacitor.Plugins.App) {
+    try { window.Capacitor.Plugins.App.toggleBackButtonHandler({ enabled: false }); } catch {}
+  }
   const nat = { ready: false, deviceId: null, svc: null, chr: null, wnr: false, mtu: 23, connected: false, listening: null, timer: null };
   function uuid128(x) { return typeof x === "number" ? `0000${x.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : x; }
   function toHex(bytes) { let h = ""; for (const b of bytes) h += (b < 16 ? "0" : "") + b.toString(16); return h; }
@@ -1401,8 +1410,9 @@ Use null for anything you cannot read clearly. Do not guess.`;
     if (open) { open._fromPop = true; open.close("cancel"); return; }
     if (!$("#settings").hidden) {
       if (dirty && !confirm("You have unsaved changes. Leave without saving?")) { navPush("settings"); return; }
-      dirty = false; show("home"); renderGrid();
+      leaveSettings(); return;
     }
+    if (window.KitchenShell) window.KitchenShell.onBack();
   });
   const origShowModal = HTMLDialogElement.prototype.showModal;
   HTMLDialogElement.prototype.showModal = function () {
@@ -1417,13 +1427,25 @@ Use null for anything you cannot read clearly. Do not guess.`;
     navPush("dialog");
   };
 
+  // Views: "home" (labels), "settings", and in the kitchen app also "hub", "tool", "setup".
+  let curView = "home";
+  let settingsReturn = "home";
   function show(view) {
+    curView = view;
     $("#home").hidden = view !== "home";
     $(".bar").hidden = view !== "home";
     $("#settings").hidden = view !== "settings";
+    for (const id of ["hub", "tool", "setup"]) { const el = document.getElementById(id); if (el) el.hidden = view !== id; }
+    if (window.KitchenShell && window.KitchenShell.onShow) window.KitchenShell.onShow(view);
     window.scrollTo(0, 0);
   }
+  function leaveSettings() {
+    dirty = false; show(settingsReturn);
+    if (settingsReturn === "home") renderGrid();
+    if (window.KitchenShell) window.KitchenShell.refresh();
+  }
   $("#open-settings").addEventListener("click", () => {
+    if (curView !== "settings") settingsReturn = curView;
     navPush("settings");
     show("settings");
     $("#mode-badge").textContent = mode === "server" ? (sbOn() ? `Shared: ${store.get(LS_SITE)}` : "Shared across devices") : "This device only";
@@ -1435,7 +1457,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
   });
   $("#close-settings").addEventListener("click", () => {
     if (dirty && !confirm("You have unsaved changes. Leave without saving?")) return;
-    dirty = false; show("home"); renderGrid();
+    leaveSettings();
     if (history.state && history.state.nav === "settings") navPopSilently();
   });
   $("#pin-form").addEventListener("submit", async (e) => {
@@ -1451,6 +1473,7 @@ Use null for anything you cannot read clearly. Do not guess.`;
         if (!res.ok) throw new Error(body.error || "Wrong PIN");
       }
       sess.set(SS_PIN, pin);
+      if (window.KITCHEN_APP && sbOn()) store.set(LS_KPIN, pin);
       $("#pin-input").value = "";
       $("#pin-gate").hidden = true; $("#settings-body").hidden = false;
       startEditing();
@@ -1742,14 +1765,31 @@ Use null for anything you cannot read clearly. Do not guess.`;
     if (pin.length < 4) { shareMsg("PIN needs at least 4 digits."); return null; }
     return { site, pin };
   }
+  // Join an existing site / create a new one. Used by the Sharing card and the kitchen app's first setup.
+  async function joinSite(site, pin) {
+    if (!(await sb.check(site, pin))) throw new Error("Site code or PIN not right.");
+    const r = await sb.get(site);
+    if (!r || !r.config) throw new Error("No shared list with that site code.");
+    store.set(LS_SITE, site); sess.set(SS_PIN, pin);
+    if (window.KITCHEN_APP) store.set(LS_KPIN, pin);
+    config = normalise(r.config); store.set(LS_CONFIG, JSON.stringify(config)); mode = "server"; store.set(LS_MODE, "server");
+    await fillFromPreset();
+  }
+  async function createSite(site, pin, cfg) {
+    const existing = await sb.get(site);
+    if (existing && existing.config) throw new Error("That site code is taken. Use Join, or pick another code.");
+    await sb.save(site, pin, normalise(cfg));
+    store.set(LS_SITE, site); sess.set(SS_PIN, pin);
+    if (window.KITCHEN_APP) store.set(LS_KPIN, pin);
+    config = normalise(cfg); store.set(LS_CONFIG, JSON.stringify(config)); mode = "server"; store.set(LS_MODE, "server");
+  }
+  function leaveSite() {
+    store.set(LS_SITE, ""); store.set(LS_KPIN, ""); sessionStorage.removeItem(SS_PIN); mode = "local"; store.set(LS_MODE, "local");
+  }
   $("#share-join").addEventListener("click", async () => {
     const v = shareInputs(); if (!v) return;
     try {
-      if (!(await sb.check(v.site, v.pin))) throw new Error("Site code or PIN not right.");
-      const r = await sb.get(v.site);
-      if (!r || !r.config) throw new Error("No shared list with that site code.");
-      store.set(LS_SITE, v.site); sess.set(SS_PIN, v.pin);
-      config = normalise(r.config); store.set(LS_CONFIG, JSON.stringify(config)); mode = "server";
+      await joinSite(v.site, v.pin);
       draft = clone(config); dirty = false; fillFields(); renderProductList(); renderShare();
       $("#mode-badge").textContent = `Shared: ${v.site}`;
       toast("Joined. This device now uses the shared list.");
@@ -1758,18 +1798,15 @@ Use null for anything you cannot read clearly. Do not guess.`;
   $("#share-create").addEventListener("click", async () => {
     const v = shareInputs(); if (!v) return;
     try {
-      const existing = await sb.get(v.site);
-      if (existing && existing.config) throw new Error("That site code is taken. Use Join, or pick another code.");
-      await sb.save(v.site, v.pin, normalise(draft));
-      store.set(LS_SITE, v.site); sess.set(SS_PIN, v.pin); mode = "server";
-      config = normalise(draft); store.set(LS_CONFIG, JSON.stringify(config)); dirty = false;
+      await createSite(v.site, v.pin, draft);
+      dirty = false;
       renderShare(); $("#mode-badge").textContent = `Shared: ${v.site}`;
       toast("Shared list created. Join it on the other devices with the same code and PIN.", 5000);
     } catch (err) { shareMsg(err.message || String(err)); }
   });
   $("#share-leave").addEventListener("click", () => {
     if (!confirm("Stop sharing on this device? It keeps a copy of the current list.")) return;
-    store.set(LS_SITE, ""); sessionStorage.removeItem(SS_PIN); mode = "local"; store.set(LS_MODE, "local");
+    leaveSite();
     renderShare(); $("#mode-badge").textContent = "This device only";
   });
   // Pick up changes made on other devices when the app comes back to the front
@@ -1809,6 +1846,98 @@ Use null for anything you cannot read clearly. Do not guess.`;
     try { if ("wakeLock" in navigator && document.visibilityState === "visible") wakeLock = await navigator.wakeLock.request("screen"); } catch {}
   }
   document.addEventListener("visibilitychange", keepAwake);
+
+  // ---------- kitchen app core ----------
+  // The kitchen app (Ajay's edition: edition.js sets window.KITCHEN_APP) wraps the labels app in a
+  // home screen (kitchen.js). Everything shared by its parts lives here: one site code + PIN,
+  // one printer connection, one settings page.
+  window.KitchenCore = {
+    store, sess, toast, esc, todayISO, show, navPush, navPopSilently, sbRpc,
+    view: () => curView,
+    native: NATIVE,
+    site: () => store.get(LS_SITE) || "",
+    pin: () => store.get(LS_KPIN) || sess.get(SS_PIN) || "",
+    joinSite, createSite, leaveSite,
+    localConfig: () => clone(config),
+    reload: () => load(),
+    renderLabels: () => renderGrid(),
+    connectPrinter: connectAnyPrinter,
+    printerStatus: setPrinterStatus,
+    // Print a label from any part. item: { free: true, text, withDate } or { pre: true, title, sub }.
+    print(item, copies = 1, initials) {
+      const who = initials != null ? initials : (getWho() || store.get(LS_INITIALS) || "");
+      return printLabels(item, who, todayISO(), Math.max(1, Math.min(50, Number(copies) || 1)));
+    },
+    openPreorders: () => $("#open-pre").click(),
+    openSettings(sectionId) {
+      $("#open-settings").click();
+      if (sectionId) setTimeout(() => { const el = document.getElementById(sectionId); if (el) el.scrollIntoView(); }, 60);
+    },
+  };
+
+  // ---------- kill switch ----------
+  // Builds that ship an edition.json (Blank: "blank", Kitchen app: "kitchen") check a small file on GitHub at start
+  // and when brought back to the front. If that file says this edition is "off", the app shows
+  // a full-screen message with a download link instead of the labels. The last answer is kept
+  // on the device, so a switched-off app stays off without internet. A missing file = keep working.
+  const KILL_URL = "https://raw.githubusercontent.com/ajone79/date-labels/main/kill-switch.json";
+  const LS_KILL = "dl.kill";
+  let edition = null;
+  async function getEdition() {
+    if (edition !== null) return edition;
+    try {
+      const res = await fetch("edition.json", { cache: "no-store" });
+      edition = res.ok ? ((await res.json()).edition || "") : "";
+    } catch { edition = ""; }
+    return edition;
+  }
+  async function fetchKill() {
+    const url = KILL_URL + "?t=" + Date.now();
+    const http = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins.CapacitorHttp;
+    let status, data;
+    if (http) {
+      const res = await http.request({ url, method: "GET", connectTimeout: 10000, readTimeout: 10000 });
+      status = res.status; data = typeof res.data === "string" && res.data ? JSON.parse(res.data) : res.data;
+    } else {
+      const res = await fetch(url, { cache: "no-store" });
+      status = res.status; data = res.ok ? await res.json() : null;
+    }
+    if (status === 404) return {};          // no file yet = everything on
+    if (status < 200 || status >= 300 || !data || typeof data !== "object") throw new Error("kill " + status);
+    return data;
+  }
+  function showKill(k) {
+    let el = document.getElementById("kill-screen");
+    if (!k || !k.off) { if (el) el.remove(); return; }
+    document.querySelectorAll("dialog[open]").forEach((d) => { try { d.close(); } catch {} });
+    if (!el) { el = document.createElement("div"); el.id = "kill-screen"; document.body.appendChild(el); }
+    el.innerHTML = "";
+    const box = document.createElement("div"); box.className = "kill-box";
+    const h = document.createElement("h2"); h.textContent = k.title || "Thanks for using Date Labels";
+    const p = document.createElement("p"); p.textContent = k.message || "This version has now ended. Please download the new version here:";
+    box.append(h, p);
+    if (k.link && /^https:\/\//i.test(k.link)) {
+      const a = document.createElement("a"); a.className = "primary kill-link"; a.href = k.link;
+      a.textContent = k.linkText || "Download the new version";
+      box.append(a);
+    }
+    el.append(box);
+  }
+  async function checkKill() {
+    const ed = await getEdition();
+    if (!ed) return;
+    let saved = null;
+    try { saved = JSON.parse(store.get(LS_KILL) || "null"); } catch {}
+    if (saved) showKill(saved);
+    try {
+      const all = await fetchKill();
+      const k = all[ed] || { off: false };
+      store.set(LS_KILL, JSON.stringify(k));
+      showKill(k);
+    } catch { /* offline: keep the last answer */ }
+  }
+  checkKill();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkKill(); });
 
   load().then(async () => {
     keepAwake();

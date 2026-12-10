@@ -1,3 +1,5 @@
 node_modules/
 .netlify/
 .env
+android/app/src/kitchen/assets/public/parts/xmas/
+android/app/src/kitchen/assets/public/parts/brunch/
