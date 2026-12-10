@@ -20,6 +20,7 @@
     <button id="open-scan" class="ghost">📷 Scan</button>
     <input id="scan-file" type="file" accept="image/*" capture="environment" hidden>
     <button id="open-free" class="ghost">✎ Free label</button>
+    <button id="open-pre" class="ghost" hidden>📋 Pre-orders</button>
     <button id="open-settings" class="ghost" aria-label="Settings">⚙︎ Settings</button>
     <div id="who" class="who" role="group" aria-label="Who is printing">
       <span class="who-label">Who:</span>
@@ -86,6 +87,20 @@
       </div>
       <div class="actions"><button value="cancel" class="ghost">Cancel</button></div>
     </form>
+  </dialog>
+
+  <!-- Pre-order labels (only in builds whose preset.json has "preorders": true) -->
+  <dialog id="pre-dialog">
+    <div class="pre-wrap">
+      <div class="pre-head">
+        <button type="button" id="pre-back" class="ghost" hidden>← Bookings</button>
+        <h2 id="pre-title">Pre-orders</h2>
+        <span class="spacer"></span>
+        <button type="button" id="pre-refresh" class="ghost" aria-label="Refresh">⟳</button>
+        <button type="button" id="pre-close" class="ghost">Close</button>
+      </div>
+      <div id="pre-body"></div>
+    </div>
   </dialog>
 
   <!-- Free-text label -->
